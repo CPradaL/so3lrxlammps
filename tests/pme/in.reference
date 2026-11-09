@@ -1,0 +1,19 @@
+units metal
+atom_style atomic
+boundary p p p
+atom_modify map array sort 0 0.0
+newton on
+read_data ${DATA_FILE}
+pair_style so3lr/native/pme ${MODEL_FILE}
+pair_coeff * * H O
+neighbor 1.0 bin
+neigh_modify every 1 delay 0 check yes
+comm_modify cutoff 13.0
+thermo 1
+thermo_style custom step atoms temp pe pxx pyy pzz pxy pxz pyz vol
+thermo_modify norm no lost error flush yes format float %.17g
+run 0
+# At zero velocity, pressure*volume is the configurational global virial.
+# metal units: nktv2p=1.6021765e6 bar Angstrom^3/eV in the target LAMMPS.
+print "SO3LR_PME_REFERENCE $(pe:%.17g) $(pxx*vol/1.6021765e6:%.17g) $(pyy*vol/1.6021765e6:%.17g) $(pzz*vol/1.6021765e6:%.17g) $(pxy*vol/1.6021765e6:%.17g) $(pxz*vol/1.6021765e6:%.17g) $(pyz*vol/1.6021765e6:%.17g)"
+write_dump all custom reference-forces.dump id type x y z fx fy fz modify sort id format float %.17g

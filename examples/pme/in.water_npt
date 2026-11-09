@@ -1,0 +1,25 @@
+# Validated settings: neutral singlet, fully periodic orthorhombic, origin zero.
+units metal
+dimension 3
+boundary p p p
+atom_style atomic
+atom_modify map array sort 0 0.0
+newton on
+read_data ${DATA_FILE}
+pair_style so3lr/native/pme ${MODEL_FILE} mesh 128 128 128 smearing 4.0 2.0 profile ${PROFILE}
+variable ELEMENTS index "H O"
+pair_coeff * * ${ELEMENTS}
+neighbor 1.0 bin
+neigh_modify every 1 delay 0 check yes
+comm_modify cutoff 13.0
+timestep 0.0005
+velocity all create 300.0 574101 mom yes rot yes dist gaussian loop all
+thermo 200
+thermo_style custom step atoms temp pe ke etotal press density vol
+thermo_modify norm no lost error flush yes format float %.17g
+dump trajectory all custom 200 trajectory.dump id type x y z
+dump_modify trajectory sort id first yes format float %.17g
+fix integrator all npt temp 300 300 0.1 iso 1 1 1.0 tchain 3 pchain 3 mtk yes fixedpoint 0 0 0
+run ${STEPS}
+write_data final.data
+print "SO3LR_PME_NPT_RUN_COMPLETED"

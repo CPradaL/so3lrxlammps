@@ -1,0 +1,54 @@
+{
+  "baseline": "so3lrxlammps 0.4.0 (local 2026-10-09 snapshot)",
+  "accepted_numerical_source": "stage5 dev22 frozen; accepted 24k eight-rank sorted-union and quiet patches",
+  "changed_shared_core_files": [
+    "include/so3lr/kokkos_block2_attention_input_reverse.hpp",
+    "include/so3lr/kokkos_complete_transformer_reverse.hpp",
+    "include/so3lr/kokkos_integrated_block0.hpp",
+    "include/so3lr/kokkos_local_energy_reverse.hpp",
+    "src/kokkos_block2_attention_input_reverse.cpp",
+    "src/kokkos_integrated_block0.cpp",
+    "src/kokkos_local_cartesian_forces.cpp",
+    "src/kokkos_local_energy_reverse.cpp"
+  ],
+  "frozen_pme_input_sha256": {
+    "backend_core.inc": "8aefc8af626bf50bc1918a3ac72859d96ff9419ab66406e1814c9953a4e0116b",
+    "dispersion_backend.inc": "7d0508c70b6c330acd7adeb0df613ff7efa8e87ea97b239217cec2f32cd87e38",
+    "electrostatic_math.hpp": "9cb406d6012208c178766a8501035b0b06b604892b9799a7ac733bbe1ca3fc0c",
+    "electrostatic_delta_math.hpp": "3cf2ba297508228e243f6c20f343d8370819c3fce9217d7c362a25caa6038aba",
+    "dispersion_math.hpp": "8eafaac52d79058cf5a0a03f57fc54e627501a46d796f3e1975c8331e1a75d83",
+    "real_moments.hpp": "49aec85ab2d64d5f65a9bb95513ee86a0f3558754f578e2336c7cffa09e1b044",
+    "spectral_moments.hpp": "6d4020c20821034c76633c2e3bbda5c21b6cc1ac229896e6fd15381acecad4ee",
+    "active_pair_math.hpp": "2b334d41ccae1cd0b61c1ab99069cf99eeab2a2139ac7e2829329c7ac57b358c",
+    "pair_upload_epoch.hpp": "179b1e91cdbac5c0c2448c3e663cd2ca312eca6f8df884671531e9c6e0daaa09",
+    "pme_workspace.hpp": "4bee27dc1b348475198dc8677ded5514d5dcb69e79198ba62f965e43276a3684",
+    "pme_bridge.hpp": "ed54b97b474b14b28e701559ddeaa159c285d44b48fb37bc4fbc79958f7143bb",
+    "dispersion_bridge.hpp": "f6d0a7f3979eda52ae9a53d404708f864c4795103d024f0ff50a65bf43800f1a",
+    "encoded_pair_math.hpp": "bad56d16135a2c7b7a2458eb4a09844617f28bd061437522babd10f03774349b",
+    "encoded_workspace.inc": "2b4fe20511d61eb0a6d6b947223e0e83a14e615948205f5988c2c9fcf5a4edd7",
+    "encoded_policy.hpp": "13054856022902b505b219bf21d4f53e996f66b44cd12f8000a456248a805a85",
+    "replicated_frame.hpp": "1b697c031cf935a89d9d8b3d345392f6dae8dff1d2053c2fb3dd1cdb7efd6fce",
+    "candidate_cache.hpp": "01f341578f9945319a6da1d3e0e6f6f3ef440f7df40839f53721d4da7eb780d5",
+    "pair_candidate_cache.hpp": "f77a61dc585f1da4466d50a12ae1a038990961d8752f1e8daf166978925462ed",
+    "task_split.hpp": "9e8c98bb0966805c1dbdd41b0107d0b7e6a0fb56cf5a87873c266551c49556da",
+    "sr_capacity.hpp": "399c78805d57a77bf5077df000c818fa06d9f4704e2de216666bd897ac14d07b",
+    "pme_bridge.cpp": "1ad4d261a96e679b15d358c6c2fba14534fe582486a3afd76d8d6af8ea4cbeb3",
+    "pair_so3lr_stage5_dual_pme.cpp": "10d29148550b821b7f5e8c5792213fefc072cc2573a40b6adf50fa447c9a538e",
+    "pair_so3lr_stage5_dual_pme.h": "f6f3ca66f49c645a300ca77d3ad1541fe3ece0f84b32f3f1e392298aad6c0f29"
+  },
+  "release_edits": [
+    "normalize internal namespaces/include paths/style names",
+    "public settings with unchanged tested defaults",
+    "quiet diagnostics and opt-in sparse profile",
+    "cuFFT build/install integration",
+    "explicit reference physical-constant export convention"
+  ],
+  "fresh_package_gpu_validation": "PASSED on MeluXina 2026-11 for built-in route (see VALIDATION.md); external plugin route NOT RUN",
+  "rc2_numerical_change": {
+    "file": "include/so3lr/pme/dispersion_math.hpp",
+    "function": "real_delta",
+    "change": "C6 geometric-mean long-range real-space remainder multiplied by the LR switch, matching the published SO3LR JAX DispersionEnergySparse; unused Casimir-Polder terms removed",
+    "frozen_input_sha256": "8eafaac52d79058cf5a0a03f57fc54e627501a46d796f3e1975c8331e1a75d83",
+    "rc2_sha256": "fc52f45a6de989a2cfcfd32abae1f9961c7b8424fad6f9bde63f205e00e5f5d7"
+  }
+}
