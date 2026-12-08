@@ -308,9 +308,13 @@ void reverse_radial_and_cutoff(
     const DoubleView &grad_radial_basis,
     const DoubleView &grad_cutoff, const Int64View &k,
     const Int64View &k_reverse, double gamma, double rmax,
-    const DoubleView &grad_distances, const ArchDims &dims) {
+    const DoubleView &grad_distances, const ArchDims &dims,
+    const DoubleView &descriptor_distances, const DoubleView &descriptor_derivatives) {
   const std::size_t rbf_width = dims.rbf_width;
   const std::size_t edges = distances.extent(0);
+  const bool mapped = descriptor_distances.extent(0)!=0;
+  if(mapped && (descriptor_distances.extent(0)!=edges||descriptor_derivatives.extent(0)!=edges))
+    throw std::runtime_error("descriptor reverse cache mismatch");
   Kokkos::parallel_for(
       "so3lr_block2_radial_cutoff_reverse",
       Kokkos::RangePolicy<>(0, edges),
@@ -324,7 +328,9 @@ void reverse_radial_and_cutoff(
               -30.0 * x * x * one_minus_x * one_minus_x / rmax;
           gradient += grad_cutoff(edge) * derivative;
         }
-        const double raw_x = Kokkos::exp(-gamma * distance);
+        const double descriptor_r = mapped ? descriptor_distances(edge) : distance;
+        const double slope = mapped ? descriptor_derivatives(edge) : 1.;
+        const double raw_x = Kokkos::exp(-gamma * descriptor_r);
         if (raw_x > 1.0e-6 && raw_x < 1.0 - 1.0e-6) {
           for (std::size_t channel = 0; channel < rbf_width; ++channel) {
             const double log_derivative =
@@ -333,7 +339,7 @@ void reverse_radial_and_cutoff(
                     (1.0 - raw_x);
             const std::size_t index = edge * rbf_width + channel;
             gradient += grad_radial_basis(index) * radial_basis(index) *
-                        log_derivative;
+                        log_derivative * slope;
           }
         }
         grad_distances(edge) = gradient;
@@ -553,7 +559,8 @@ void KokkosBlock2AttentionInputReverse::launch_radial_reverse_device(
     throw std::runtime_error("dev12 shared radial VJP shape mismatch");
   reverse_radial_and_cutoff(distances, workspace.forward.radial_basis,
       grad_basis, grad_cutoff, bernstein_k_, bernstein_k_reverse_,
-      gamma_, cutoff_radius_, output, dims_);
+      gamma_, cutoff_radius_, output, dims_, workspace.forward.descriptor_distances,
+      workspace.forward.descriptor_derivatives);
 }
 
 void KokkosBlock2AttentionInputReverse::launch_forward_device(
@@ -666,7 +673,8 @@ void KokkosBlock2AttentionInputReverse::launch_reverse_device(
       workspace.grad_radial_basis,
       workspace.attention_reverse.grad_cutoff, bernstein_k_,
       bernstein_k_reverse_, gamma_, cutoff_radius_,
-      workspace.grad_distances, dims_);
+      workspace.grad_distances, dims_, workspace.forward.descriptor_distances,
+      workspace.forward.descriptor_derivatives);
   }
   const auto radial_cutoff_done = mark();
 

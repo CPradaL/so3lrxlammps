@@ -1,0 +1,9 @@
+# Make a larger periodic box from a smaller one (no GPU work):
+#   lmp -var DATA ../thermal/water-3000.data -var N 4 -var OUT water-192000.data -in in.replicate
+# N = 2, 4, 6 gives 24,000, 192,000 and 648,000 atoms from the 3,000-atom box.
+units          metal
+atom_style     atomic
+boundary       p p p
+read_data      ${DATA}
+replicate      ${N} ${N} ${N}
+write_data     ${OUT} nocoeff

@@ -296,6 +296,8 @@ void KokkosLearnedEnergyReverseChain::launch_forward_periodic_device(
                 : 0.0;
       });
   Kokkos::deep_copy(workspace.initial_ev, 0.0);
+  for(const auto& block:workspace.blocks)
+    block.attention.forward.descriptor_atomic_numbers=atomic_numbers;
   Kokkos::deep_copy(workspace.energy_final_ev_gradient, 0.0);
   blocks_[0].launch_forward_device(
       workspace.embedding, workspace.initial_ev, distances, sh_vectors,

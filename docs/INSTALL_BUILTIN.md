@@ -4,8 +4,8 @@ This is the recommended release installation. SO3LR is compiled into the same
 LAMMPS library and executable as the other pair styles. There is no `plugin
 load` command and no separately installed `.so` module.
 
-The same build registers `so3lr/native/mpi`, `so3lr/native/pme` and `so3lr/turbo` (see
-[turbo usage](TURBO.md)). Use a fresh source/install path for each version.
+The same build registers `so3lr/native/mpi`, `so3lr/native/pme`, `so3lr/turbo`
+and the `so3lr/current` compute. Use a fresh source/install path for each version.
 On MeluXina, `examples/meluxina/00_install_meluxina.sh` runs all of the steps
 below as jobs; see [its README](../examples/meluxina/README.md).
 
@@ -24,7 +24,7 @@ git clone --branch patch_11Feb2026 --depth 1 \
 ## 2. Install the SO3LR source package
 
 ```bash
-/path/to/so3lr-lammps-0.5.0-rc2/tools/install_into_lammps_source.sh \
+/path/to/so3lr-lammps-0.6.1/tools/install_into_lammps_source.sh \
   /path/to/lammps-11Feb2026
 ```
 
@@ -73,7 +73,7 @@ Other LAMMPS packages can be enabled in the same command. `PKG_PLUGIN` and
 On a GPU compute node:
 
 ```bash
-/path/to/install/bin/lmp -h | grep -E 'so3lr/(native/mpi|turbo)'
+/path/to/install/bin/lmp -h | grep -E 'so3lr/(native/mpi|native/pme|turbo|current)'
 ```
 
 `examples/meluxina/04_verify_installation.sh` shows a complete check: single
@@ -84,8 +84,8 @@ Then run the built-in water or alanine example. Do not pass `PLUGIN_FILE` and
 do not use `plugin load`. The native MPI pair style requires `newton on` in the
 input and requests its own full short-range and half long-range neighbor lists.
 Although LAMMPS is compiled with `PKG_KOKKOS=ON`, the pair style owns the
-Kokkos/CUDA runtime internally. Do not pass `-k`, `-sf kk`, `-pk kokkos`,
-`package kokkos`, or `suffix kk` for this release. A one-GPU invocation is:
+Kokkos/CUDA runtime internally. The cutoff examples use standard LAMMPS
+atom styles and launch without global Kokkos arguments. A one-GPU invocation is:
 
 ```bash
 mpirun -np 1 /path/to/install/bin/lmp \
@@ -122,6 +122,10 @@ srun --nodes=2 --ntasks=8 --ntasks-per-node=4 \
 
 These MPI transport settings are a validated conservative MeluXina fallback,
 not a universal requirement for other clusters.
+
+For `so3lr/current`, follow the [thermal launch example](../examples/thermal).
+It uses LAMMPS Kokkos, `atom_style atomic/kk` and `run_style verlet/kk`, as in
+the validated thermal setup.
 
 ## Compatibility policy
 

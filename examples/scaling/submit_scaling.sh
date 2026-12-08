@@ -23,7 +23,7 @@ SEEDS=(12345 54321 98765)
 REPS="${REPS:-3}"
 MODELS="${MODELS:-so3lr}"
 # Pair style: so3lr/native/mpi (default) or so3lr/native/pme. PME runs only on
-# 1, 2, 4 or 8 ranks and gets its own results directory (<model>-pme).
+# 1, 2, 4, 8 or 16 ranks in this sweep and writes to <model>-pme.
 PAIR="${PAIR:-so3lr/native/mpi}"
 case "$PAIR" in so3lr/native/mpi) STYLE_TAG="" ;; so3lr/native/pme) STYLE_TAG="-pme" ;; *) echo "PAIR must be so3lr/native/mpi or so3lr/native/pme"; exit 1 ;; esac
 # Inter-node MPI transport. "ib" uses Open MPI's defaults (UCX over
@@ -79,7 +79,7 @@ weak_for() { local v="WEAK_${1//-/_}"; echo "${!v:-${WEAK_LOAD[$1]:-12000}}"; }
 submit() {   # $1 label  $2 model_path  $3 data  $4 ngpus  $5 nodes  $6 ntasks  $7 gpn  $8 rep
   local label=$1 model=$2 data=$3 ngpus=$4 nodes=$5 ntasks=$6 gpn=$7 rep=$8
   local seed=${SEEDS[$((rep-1))]}
-  [[ -n "$STYLE_TAG" ]] && case "$ngpus" in 1|2|4|8) ;; *) return ;; esac
+  [[ -n "$STYLE_TAG" ]] && case "$ngpus" in 1|2|4|8|16) ;; *) return ;; esac
   local dir="${HERE}/results/$(basename "$model" .so3lr)${STYLE_TAG}/${TRANSPORT}/${label}/gpu_$(printf '%03d' "$ngpus")/rep_${rep}"
   mkdir -p "$dir"
   if [[ -s "$dir/jobid" ]]; then return; fi   # already submitted by an earlier run

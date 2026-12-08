@@ -37,7 +37,9 @@ module purge
 module load GCCcore/14.2.0 CUDA/12.8.0 NVHPC/25.3-CUDA-12.8.0 OpenMPI/5.0.7-NVHPC-25.3-CUDA-12.8.0 \
             Python/3.13.1-GCCcore-14.2.0 SciPy-bundle/2025.06-gfbf-2025a
 export OMP_NUM_THREADS=1 OMP_PROC_BIND=false
-export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,tcp OMPI_MCA_mtl=^ofi
+# 0.7.1: shared memory between the molecules' ranks on a node (TCP loopback
+# cost 7-21% per step); TCP stays for ranks on other nodes.
+export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,sm,tcp OMPI_MCA_mtl=^ofi
 export UCX_TLS=tcp,self UCX_IB_GPU_DIRECT_RDMA=no UCX_MEMTYPE_CACHE=n
 LIBDIR=$(dirname "$(dirname "$SO3LR_LMP")")
 export LD_LIBRARY_PATH="$LIBDIR/lib64:$LIBDIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

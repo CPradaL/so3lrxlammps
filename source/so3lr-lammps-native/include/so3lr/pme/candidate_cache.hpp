@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <string>
+#include <utility>
 
 namespace so3lr_pme::candidate_keys {
 using Clock=std::chrono::steady_clock;
@@ -91,7 +92,6 @@ struct CandidateCache:so3lr_pme::ownership::CandidateCache {
       mpi(MPI_Allgatherv(keys.data(),checked_count(keys.size()),MPI_UNSIGNED_LONG_LONG,
           gathered.data(),l.counts.data(),l.offsets.data(),MPI_UNSIGNED_LONG_LONG,world),"dev16 gather sorted candidate keys");
       merge_start=Clock::now();
-      require(frame.ranks==2||frame.ranks==4||frame.ranks==8,"production sorted merge supports 1/2/4/8 ranks only");
       merged.clear();merged.reserve(gathered.size());
       if(frame.ranks==2) {
         // Preserve the accepted two-rank path exactly.
@@ -109,20 +109,31 @@ struct CandidateCache:so3lr_pme::ownership::CandidateCache {
         std::set_union(merged.begin(),merged.end(),merge_right.begin(),merge_right.end(),std::back_inserter(merge_final));
         merged.swap(merge_final);
       }else{
-        // Eight sorted runs: balanced exact set unions. The accepted two/four
-        // rank paths above are unchanged. No approximation or pair pruning.
+        // Tree of exact sorted unions. Carry an unpaired run forward so the
+        // same merge covers all ranks, including odd communicator sizes.
         std::vector<std::vector<unsigned long long>> level;
-        for(int r=0;r<8;r+=2) {
-          level.emplace_back();auto &v=level.back();v.reserve(l.counts[r]+l.counts[r+1]);
-          const auto a=gathered.begin()+l.offsets[r],b=gathered.begin()+l.offsets[r+1];
-          std::set_union(a,a+l.counts[r],b,b+l.counts[r+1],std::back_inserter(v));
+        level.reserve((l.counts.size()+1)/2);
+        std::size_t rank=0;
+        for(;rank+1<l.counts.size();rank+=2) {
+          auto &v=level.emplace_back();
+          v.reserve(static_cast<std::size_t>(l.counts[rank])+l.counts[rank+1]);
+          const auto a=gathered.begin()+l.offsets[rank],b=gathered.begin()+l.offsets[rank+1];
+          std::set_union(a,a+l.counts[rank],b,b+l.counts[rank+1],std::back_inserter(v));
+        }
+        if(rank<l.counts.size()) {
+          const auto begin=gathered.begin()+l.offsets[rank];
+          level.emplace_back(begin,begin+l.counts[rank]);
         }
         while(level.size()>1) {
           std::vector<std::vector<unsigned long long>> next;
-          for(std::size_t r=0;r<level.size();r+=2) {
-            next.emplace_back();auto &v=next.back();v.reserve(level[r].size()+level[r+1].size());
+          next.reserve((level.size()+1)/2);
+          std::size_t r=0;
+          for(;r+1<level.size();r+=2) {
+            auto &v=next.emplace_back();
+            v.reserve(level[r].size()+level[r+1].size());
             std::set_union(level[r].begin(),level[r].end(),level[r+1].begin(),level[r+1].end(),std::back_inserter(v));
           }
+          if(r<level.size()) next.push_back(std::move(level[r]));
           level.swap(next);
         }
         merged.swap(level.front());

@@ -1,0 +1,74 @@
+{
+  "checkpoint": "so3lr-tauri-s-2606",
+  "checkpoint_sha256": "7b8681c26a5a1198ef6c32cdd21a945659912f603b7469abccdb97828fcd1269",
+  "water_sha256": "ad4838de108bb24ecc7c9fe66f1827d26b6559b10b719a1242bab1836a822a6a",
+  "native_sha256": "44855b8d5f90da7ee63703c7be6cb1473a98e7ce35c92e010ad9107df10f5735",
+  "tensor_sha256": "62b955fe32d285af82bcca7350e696c715374f520e64e27dc00c2b5e18a7c9ef",
+  "architecture": {
+    "atomic_number_capacity": 118,
+    "attention_head_width": 32,
+    "attention_heads": 4,
+    "avg_num_neighbors": 16.0,
+    "descriptor_distance_policy": "nlh_tanh_v1",
+    "descriptor_floor_energy_ev": 5.0,
+    "descriptor_floor_width_angstrom": 0.05,
+    "embedding_scale": 1.7320508075688772,
+    "energy_theory_level_selected": 5,
+    "euclidean_degree_channels": 4,
+    "interaction_blocks": 2,
+    "invariant_features": 128,
+    "layer_norm_epsilon": 1e-06,
+    "layer_normalization_1": true,
+    "layer_normalization_2": false,
+    "long_range_cutoff_angstrom": 10.0,
+    "lr_bohr_angstrom": 0.5291772105638411,
+    "lr_dispersion_cuton_angstrom": 8.0,
+    "lr_dispersion_scale": 1.0,
+    "lr_electrostatic_cuton_angstrom": 4.5,
+    "lr_electrostatic_ke": 14.399645351950548,
+    "lr_electrostatic_sigma": 4.0,
+    "lr_fine_structure": 0.007297352566206496,
+    "lr_hartree_ev": 27.211386024367243,
+    "lr_pair_scale": 0.5,
+    "message_normalization": "avg_num_neighbors",
+    "module_type_registry": {},
+    "native_long_range_observables": [
+      "partial_charges",
+      "hirshfeld_ratios"
+    ],
+    "native_long_range_terms": [
+      "electrostatics",
+      "dispersion"
+    ],
+    "native_short_range_physical_terms": [
+      "zbl_repulsion"
+    ],
+    "num_embeddings": 3,
+    "output_heads": [
+      "atomic_energy_output_block",
+      "partial_charges_output_block",
+      "hirshfeld_output_block",
+      "c6_ratios_output_block"
+    ],
+    "parameter_elements": 410811,
+    "physical_reference_table_state_keys": [
+      "physical.reference_alphas",
+      "physical.reference_c6"
+    ],
+    "qk_nonlinearity": "identity",
+    "qk_norm": true,
+    "radial_basis_features": 32,
+    "repulsion_type": "nlh",
+    "residual_mlp_1": true,
+    "residual_mlp_2": false,
+    "runtime_element_mapping": true,
+    "short_range_cutoff_angstrom": 4.5,
+    "state_tensor_count": 151,
+    "use_residual_scalars": true,
+    "use_rms_norm": true,
+    "zbl_cutoff_function": "phys",
+    "zbl_enabled": 0,
+    "zbl_ke": 14.399645351950548,
+    "zbl_switch_off_angstrom": 1.5
+  }
+}

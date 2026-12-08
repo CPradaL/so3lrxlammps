@@ -33,6 +33,8 @@ void KokkosLocalTransformerForward::launch_block0_device(
     const LocalTransformerForwardWorkspace &workspace) const {
   block0_.launch_device(atomic_numbers, local_distances, local_sh_vectors,
                         local_senders, local_receivers, workspace.block0);
+  workspace.block1.attention.descriptor_atomic_numbers=atomic_numbers;
+  workspace.block2.attention.descriptor_atomic_numbers=atomic_numbers;
 }
 
 void KokkosLocalTransformerForward::launch_block1_device(

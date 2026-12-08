@@ -10,7 +10,6 @@ using so3lr_pme::ownership::require;
 int main(int argc,char **argv) {
   MPI_Init(&argc,&argv);int rank=0,size=0;MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&size);
   try {
-    require(size==1||size==2||size==4||size==8,"encoded candidate test supports1/2/4 ranks");
     setenv("SO3LR_PME_CANDIDATE_POLICY","optimized",1);
     so3lr_pme::candidate_keys::CandidateCache old,encoded;
     so3lr_pme::ownership::Frame f;f.rank=rank;f.ranks=size;
@@ -34,6 +33,25 @@ int main(int argc,char **argv) {
       }
     };
     exact(false);exact(true);exact(rank!=0);if(size>=4)exact(rank!=2);
+    // A distinct pair on every rank catches omitted rank lists, even when
+    // the random data above happen to cover the same pairs on all ranks.
+    require(size<127,"unique candidate fixture supports up to 126 ranks");
+    const auto saved_a=a,saved_b=b;
+    a={0};b={static_cast<std::size_t>(rank+1)};
+    exact(false);
+    require(encoded.dev22_count==static_cast<std::size_t>(size),"lost a rank's candidate pair");
+    setenv("SO3LR_PME_CANDIDATE_POLICY","baseline",1);
+    so3lr_pme::candidate_keys::CandidateCache reference;
+    reference.refresh(false,f,tags,a,b,MPI_COMM_WORLD);
+    unsetenv("SO3LR_PME_CANDIDATE_POLICY");
+    const auto &keys=encoded.encoded_pairs();
+    require(keys.size()==reference.pairs.size(),"candidate count differs from reference");
+    for(std::size_t i=0;i<keys.size();++i) {
+      const auto p=d::decode(keys[i],f.tags.size());
+      require(p.valid&&p.first==reference.pairs[i].first&&p.second==reference.pairs[i].second,
+              "candidate merge differs from reference");
+    }
+    a=saved_a;b=saved_b;
     std::reverse(a.begin(),a.end());std::reverse(b.begin(),b.end());a.resize(rank==0?0:37);b.resize(a.size());exact(false);
     f.tags.push_back(999999999);f.index[f.tags.back()]=f.tags.size()-1;exact(true);
     a.clear();b.clear();exact(false);exact(true);

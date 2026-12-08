@@ -21,7 +21,10 @@ for script in \
     "${RELEASE_ROOT}/examples/turbo/submit_1gpu.sh" \
     "${RELEASE_ROOT}/examples/turbo/submit_4gpu.sh" \
     "${RELEASE_ROOT}/examples/turbo/bind_gpu.sh" \
-    "${RELEASE_ROOT}/tests/turbo/job_turbo_validate.sh"; do
+    "${RELEASE_ROOT}/examples/thermal/submit_meluxina.sh" \
+    "${RELEASE_ROOT}/examples/tauri/submit_meluxina.sh" \
+    "${RELEASE_ROOT}/tests/turbo/job_turbo_validate.sh" \
+    "${RELEASE_ROOT}/tests/turbo/job_tauri_turbo_check.sh"; do
   bash -n "${script}"
 done
 echo "shell_syntax=PASS"
@@ -39,12 +42,18 @@ fi
 echo "runtime_documentation=PASS"
 
 for path in \
+    source/so3lr-lammps-native/plugins/lammps/pair_so3lr_native_pme_fp32.cpp \
+    source/so3lr-lammps-native/plugins/lammps/pair_so3lr_native_pme_fp32.h \
+    source/so3lr-lammps-native/src/stage6_fp32_tiled_attention.cpp \
+    models/so3lr-tauri-m-2606-lr10.so3lr \
     source/so3lr-lammps-native/plugins/lammps/pair_so3lr_turbo.cpp \
     source/so3lr-lammps-native/plugins/lammps/pair_so3lr_turbo.h \
     source/so3lr-lammps-native/src/kokkos_packed_so3lr_evaluator.cpp \
     source/so3lr-lammps-native/src/so3lr_repulsion_setup.cpp \
     source/so3lr-lammps-native/src/kokkos_turbo_replica_bridge.cpp \
-    source/so3lr-lammps-native/src/mpi_turbo_replica_broker.cpp; do
+    source/so3lr-lammps-native/src/mpi_turbo_replica_broker.cpp \
+    source/so3lr-lammps-native/src/kokkos_packed_so3lr_evaluator_fp32.cpp \
+    source/so3lr-lammps-native/include/so3lr/kokkos_packed_so3lr_evaluator_fp32.hpp; do
   [[ -f "${RELEASE_ROOT}/${path}" ]] || {
     echo "ERROR: missing turbo source ${path}" >&2
     exit 2
@@ -61,10 +70,17 @@ echo "turbo_source_integration=PASS"
   -o "${TMP_ROOT}/test_element_map"
 "${TMP_ROOT}/test_element_map"
 
+"${CXX}" -std=c++20 -Wall -Wextra -Wpedantic \
+  -I "${RELEASE_ROOT}/source/so3lr-lammps-native/include" \
+  "${RELEASE_ROOT}/tests/test_thermal_host.cpp" \
+  -o "${TMP_ROOT}/test_thermal_host"
+"${TMP_ROOT}/test_thermal_host"
+
 if [[ -n "${PYTHON}" ]]; then
   PYTHONPYCACHEPREFIX="${TMP_ROOT}/pycache" "${PYTHON}" -m py_compile \
     "${RELEASE_ROOT}/tools/checkpoint_conversion/convert_so3lr_checkpoint.py" \
     "${RELEASE_ROOT}/tools/checkpoint_conversion/export_flax_so3lr.py" \
+    "${RELEASE_ROOT}/tools/checkpoint_conversion/flax_tensor_names.py" \
     "${RELEASE_ROOT}/tools/checkpoint_conversion/so3lr_native_format.py" \
     "${RELEASE_ROOT}/tools/checkpoint_conversion/reference_constants.py" \
     "${RELEASE_ROOT}/tools/checkpoint_conversion/align_reference_constants.py" \
@@ -73,8 +89,11 @@ if [[ -n "${PYTHON}" ]]; then
     "${RELEASE_ROOT}/source/so3lr-lammps-native/tests/test_capability_rejection.py" \
     "${RELEASE_ROOT}/examples/turbo/generate_images.py" \
     "${RELEASE_ROOT}/tests/turbo/compare_turbo.py" \
+    "${RELEASE_ROOT}/tests/turbo/check_tauri_turbo.py" \
     "${RELEASE_ROOT}/tests/jaxref/so3lr_reference.py" \
-    "${RELEASE_ROOT}/tests/jaxref/compare_native.py"
+    "${RELEASE_ROOT}/tests/jaxref/compare_native.py" \
+    "${RELEASE_ROOT}/examples/thermal/analyze_current.py" \
+    "${RELEASE_ROOT}/examples/thermal/bind_gpu.py"
   echo "converter_syntax=PASS"
 fi
 
@@ -98,8 +117,14 @@ if [[ $# -eq 1 ]]; then
     "${TMP_ROOT}/lammps/src/SO3LR/lammps/pair_so3lr_native_mpi.h"
   grep -q 'PairStyle(so3lr/turbo,PairSO3LRTurbo)' \
     "${TMP_ROOT}/lammps/src/SO3LR/lammps/pair_so3lr_turbo.h"
+  grep -q 'PairStyle(so3lr/tauri/turbo,PairSO3LRTauriTurbo)' \
+    "${TMP_ROOT}/lammps/src/SO3LR/lammps/pair_so3lr_turbo.h"
   grep -q 'PairStyle(so3lr/native/pme,PairSO3LRNativePME)' \
     "${TMP_ROOT}/lammps/src/SO3LR/lammps/pair_so3lr_native_pme.h"
+  grep -q 'ComputeStyle(so3lr/current,ComputeSO3LRCurrent)' \
+    "${TMP_ROOT}/lammps/src/SO3LR/lammps/compute_so3lr_current.h"
+  grep -Fq '"${SO3LR_PACKAGE_ROOT}/lammps/compute_so3lr_current.cpp"' \
+    "${TMP_ROOT}/lammps/cmake/Modules/Packages/SO3LR.cmake"
   grep -q 'include(Packages/SO3LR)' "${TMP_ROOT}/lammps/cmake/CMakeLists.txt"
   echo "builtin_source_integration=PASS"
 elif [[ $# -gt 1 ]]; then

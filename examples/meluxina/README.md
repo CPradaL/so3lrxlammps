@@ -1,8 +1,9 @@
 # Installing on MeluXina
 
-These scripts build LAMMPS with all three SO3LR pair styles compiled in. They
-contain no project number or user name. Keep the release directory intact; the
-scripts find the rest of the package relative to themselves.
+These scripts build LAMMPS with all three SO3LR pair styles and the
+`so3lr/current` compute compiled in. Select a project and install root when
+submitting. Keep this directory inside the release tree so the scripts can
+locate the package's other files.
 
 ## Automatic: one command
 
@@ -83,7 +84,7 @@ module system.
 
 ```bash
 cd examples/meluxina
-export SO3LR_INSTALL_ROOT=/project/scratch/pXXXXXX/$USER/software/so3lr-lammps-0.5.0-rc2
+export SO3LR_INSTALL_ROOT=/project/scratch/pXXXXXX/$USER/software/so3lr-lammps-0.7.1
 EXP=ALL,SO3LR_INSTALL_ROOT=$SO3LR_INSTALL_ROOT
 
 j2=$(sbatch --parsable --account=pXXXXXX --export=$EXP 02_prepare_lammps_so3lr_source.sh)
@@ -104,9 +105,9 @@ overlaying an old one.
 - **Shared library:** LAMMPS is built with `BUILD_SHARED_LIBS=ON`, and
   `liblammps.so` is installed under `install/lib64`. The environment file puts
   it on `LD_LIBRARY_PATH`.
-- **Kokkos at run time:** the build enables LAMMPS's Kokkos package because
-  SO3LR uses Kokkos internally. Do not switch on LAMMPS's own Kokkos mode at
-  run time (`-k on`, `-sf kk`, `-pk kokkos`, `package kokkos`, `suffix kk`).
+- **Kokkos at run time:** the cutoff and turbo examples use their own Kokkos
+  runtime. Use the dedicated [thermal launcher](../thermal/README.md) to
+  enable LAMMPS Kokkos for `so3lr/current`.
 - **Linking on a CPU node:** Step 3 compiles on a CPU node, which has no CUDA
   driver library, so `lmp` is linked against the CUDA toolkit's driver stub.
   GPU nodes load the real driver. Submitting Step 3 to a GPU node also works

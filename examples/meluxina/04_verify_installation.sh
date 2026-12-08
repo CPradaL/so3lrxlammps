@@ -13,10 +13,10 @@
 # Step 4: check a finished installation on a GPU node.
 #
 #   sbatch --account=pXXXXXX \
-#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.5.0-rc2 \
+#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.7.1 \
 #     04_verify_installation.sh
 #
-# 1. cutoff, PME and turbo pair styles are registered in the installed lmp;
+# 1. cutoff, PME, turbo and the heat-current compute are registered;
 # 2. so3lr/native/mpi single points against the JAX references in
 #    tests/jaxref/refs: the alanine peptide (neutral) and the acetate anion
 #    (charge -1);
@@ -27,7 +27,7 @@
 set -Eeuo pipefail
 umask 0027
 
-: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.5.0-rc2}"
+: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.7.1}"
 SO3LR_INSTALL_ROOT=$(readlink -m "${SO3LR_INSTALL_ROOT}")
 [[ -f "${SO3LR_INSTALL_ROOT}/installation-paths.env" ]] && \
   source "${SO3LR_INSTALL_ROOT}/installation-paths.env"
@@ -62,11 +62,12 @@ nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 echo "lmp=$(command -v lmp)"
 echo "model=${MODEL_FILE:-none (registration check only)}"
 
-echo "=== 1. registered pair styles"
+echo "=== 1. registered pair styles and compute"
 lmp -h > "${OUT}/lmp-help.txt" 2>&1 || fail "lmp -h failed (see ${OUT}/lmp-help.txt)"
-for style in so3lr/native/mpi so3lr/native/pme so3lr/turbo; do
+for style in so3lr/tauri so3lr/native/pme/fp32 so3lr/native/mpi so3lr/native/pme so3lr/turbo \
+    so3lr/tauri/turbo so3lr/current; do
   grep -Eq "(^|[[:space:]])${style}([[:space:]]|$)" "${OUT}/lmp-help.txt" || \
-    fail "pair style ${style} is not registered"
+    fail "style ${style} is not registered"
   echo "  ${style}: ok"
 done
 

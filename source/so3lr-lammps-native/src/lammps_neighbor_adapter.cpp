@@ -100,7 +100,9 @@ LammpsCompactGraph compact_graph(
       graph.original_neighbor_entries.push_back(entry);
     }
   }
-  if (graph.interactions() == 0)
+  // A half-list rank may own atoms but no pairs. Its fields must still
+  // participate in global exchanges; its real-space LR contribution is zero.
+  if (graph.interactions() == 0 && !require_unique_half_pairs)
     throw std::runtime_error("SO3LR compact neighbour graph is empty");
   graph.tags.reserve(graph.nodes());
   graph.atomic_numbers.reserve(graph.nodes());
@@ -121,7 +123,7 @@ LammpsCompactGraph compact_graph(
 // retain host vectors that the device active-graph path immediately replaces.
 LammpsCompactGraph compact_candidate_topology(
     const LammpsAtomSnapshot &atoms, const LammpsNeighborSnapshot &list,
-    const std::vector<std::int64_t> &type_to_z) {
+    const std::vector<std::int64_t> &type_to_z, bool allow_empty_pairs) {
   LammpsCompactGraph graph;
   const std::size_t rows = atoms.tags.size();
   const std::size_t entries = list.neighbors.size();
@@ -154,7 +156,7 @@ LammpsCompactGraph compact_candidate_topology(
       graph.receivers.push_back(receiver_row);
     }
   }
-  if (graph.interactions() == 0)
+  if (graph.interactions() == 0 && !allow_empty_pairs)
     throw std::runtime_error("SO3LR candidate topology is empty");
   graph.tags.reserve(graph.nodes());
   graph.atomic_numbers.reserve(graph.nodes());
@@ -205,9 +207,9 @@ LammpsNativeGraphs build_lammps_native_candidate_topologies(
         "SO3LR native LR requires LAMMPS newton pair on");
   return {
       compact_candidate_topology(atoms, full_short_range,
-                                 type_to_atomic_number),
+                                 type_to_atomic_number, false),
       compact_candidate_topology(atoms, half_long_range,
-                                 type_to_atomic_number),
+                                 type_to_atomic_number, true),
   };
 }
 

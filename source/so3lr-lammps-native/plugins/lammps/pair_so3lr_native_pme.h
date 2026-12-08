@@ -9,6 +9,7 @@ PairStyle(so3lr/native/pme,PairSO3LRNativePME);
 
 #include "pair.h"
 #include "so3lr/pme/settings.hpp"
+#include "so3lr/thermal/current_api.hpp"
 
 #include "so3lr/kokkos_local_cartesian_forces.hpp"
 #include "so3lr/kokkos_physical_long_range_model.hpp"
@@ -40,6 +41,7 @@ class PairSO3LRNativePME : public Pair {
   void init_style() override;
   void init_list(int, class NeighList *) override;
   double init_one(int, int) override;
+  void *extract(const char *, int &) override;
 
  private:
   std::string model_path_;
@@ -71,6 +73,8 @@ class PairSO3LRNativePME : public Pair {
   std::size_t workspace_cache_rebuilds_ = 0;
   std::size_t payload_cache_hits_ = 0;
   std::size_t payload_cache_growths_ = 0;
+  bool thermal_requested_ = false;
+  so3lr::thermal::PairSnapshot thermal_snapshot_;
 
   void allocate();
   void setup_charge_spin();

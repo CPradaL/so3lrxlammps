@@ -1,8 +1,7 @@
 # External LAMMPS plugin
 
-This route builds `so3lr/native/mpi` and `so3lr/native/pme`. Turbo currently requires the
-[built-in installation](TURBO.md); its earlier separate plugin prototype
-crashed due to a second Kokkos runtime.
+This route builds `so3lr/native/mpi` and `so3lr/native/pme`. For turbo and
+the heat-current compute, use the [built-in installation](INSTALL_BUILTIN.md).
 
 This route builds `so3lrnativeplugin.so` from the same numerical source used by
 the built-in package. It is convenient during development but couples the

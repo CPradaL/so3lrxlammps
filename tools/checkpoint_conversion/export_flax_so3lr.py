@@ -27,9 +27,10 @@ from typing import Any
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from flax_tensor_names import checkpoint_tensor_names  # noqa: E402
 from so3lr_native_format import read_native_model, write_native_model  # noqa: E402
 
-EXPORTER_VERSION = "so3lr-lammps-0.5.0-flax-exporter-v1"
+EXPORTER_VERSION = "so3lr-lammps-0.6.0-rc1-flax-exporter-v1"
 SCHEMA = "so3lr-native-model-v2"
 
 # Torch Linear stores (out, in) where flax stores (in, out); these entries are
@@ -67,12 +68,14 @@ def flatten(tree: dict, prefix: str = "") -> dict[str, np.ndarray]:
 
 def load_checkpoint(model: str) -> tuple[dict, dict[str, np.ndarray]]:
     """Resolve a bundled model name or a directory and load config + params."""
-    try:
+    workdir = pathlib.Path(model).expanduser().resolve()
+    if not workdir.is_dir():
         from so3lr.model_registry import resolve_model
-        workdir = resolve_model(model)[0]
-    except Exception:
-        workdir = pathlib.Path(model).expanduser().resolve()
-    workdir = pathlib.Path(workdir)
+        try:
+            spec = resolve_model(model)
+        except FileNotFoundError as error:
+            fail(str(error))
+        workdir = spec.dir if hasattr(spec, "dir") else pathlib.Path(spec[0])
     if not workdir.is_dir():
         fail(f"{workdir} is not a model directory")
 
@@ -95,31 +98,12 @@ def load_checkpoint(model: str) -> tuple[dict, dict[str, np.ndarray]]:
 
 
 def name_mapping(config: dict) -> dict[str, str]:
-    """flax parameter path -> native state key (without the `model.` prefix).
-
-    Reuses the mapping table maintained alongside the PyTorch port, which is
-    already generic over depth and over the legacy feature flags. Removing this
-    dependency is the remaining half of the direct-exporter work; it is a pure
-    name table, and nothing it returns is used at MD time.
-    """
-    try:
-        import ml_collections
-        from so3krates_torch.tools.jax_torch_conversion import get_flax_to_torch_mapping
-    except ImportError as error:
-        fail(
-            "the flax->native name table currently comes from so3krates_torch "
-            f"({error}). Install it, or point PYTHONPATH at its src/ directory."
-        )
+    """Map checkpoint names to native state keys."""
     model = dict(config["model"])
     model.setdefault("energy_learn_atomic_type_shifts", False)
     model.setdefault("energy_learn_atomic_type_scales", False)
-    model.setdefault("electrostatic_energy_bool", True)
-    model.setdefault("dispersion_energy_bool", True)
     model.setdefault("zbl_repulsion_bool", True)
-    cfg = ml_collections.ConfigDict({"model": model})
-    mapping = get_flax_to_torch_mapping(
-        cfg, trainable_rbf=bool(model.get("trainable_rbf", False))
-    )
+    mapping = checkpoint_tensor_names(model)
     # Models with use_rms_norm use nn.RMSNorm(use_scale=False), which has no
     # parameters at all, so the scale/bias entries the shared table still emits
     # have nothing behind them in the checkpoint.
@@ -181,30 +165,19 @@ def derived_constants(config: dict) -> list[tuple[str, np.ndarray]]:
     """
     import jax
     jax.config.update("jax_enable_x64", True)
-    import itertools as it
-    from so3lr.mlff.sph_ops.contract import init_clebsch_gordan_matrix, indx_fn
     from so3lr.mlff.utils.radial_basis_fn import log_binomial_coefficient
 
     model = config["model"]
-    degrees = list(model["degrees"])
+    degrees = np.asarray(model["degrees"], dtype=np.int64)
     n_rbf = int(model["num_radial_basis_fn"])
-
-    cg = np.diagonal(
-        np.asarray(init_clebsch_gordan_matrix(degrees=list({0, *degrees}), l_out_max=0)),
-        axis1=1, axis2=2,
-    )[0]
-    pieces = []
-    for degree, repeat in zip(*np.unique(np.array(degrees), return_counts=True)):
-        pieces.append(np.tile(cg[indx_fn(degree - 1):indx_fn(degree)], repeat))
-    cg_rep = np.concatenate(pieces).astype(np.float64)
-
-    segment_ids = np.array(
-        list(it.chain(*[[n] * int(2 * degrees[n] + 1) for n in range(len(degrees))])),
-        dtype=np.int64,
-    )
+    if degrees.ndim != 1 or not len(degrees) or np.any(degrees < 0):
+        fail("expected a nonempty list of nonnegative spherical degrees")
+    degree_repeats = 2 * degrees + 1
+    # Match the scalar contraction and preserve the model's degree order.
+    cg_rep = np.repeat(np.sqrt(degree_repeats) / degree_repeats, degree_repeats)
+    segment_ids = np.repeat(np.arange(len(degrees), dtype=np.int64), degree_repeats)
     segment_sum = np.zeros((cg_rep.size, len(degrees)), dtype=np.float64)
     segment_sum[np.arange(cg_rep.size), segment_ids] = 1.0
-    degree_repeats = np.array([2 * d + 1 for d in degrees], dtype=np.int64)
 
     bernstein_b = np.array(
         [log_binomial_coefficient(n_rbf - 1, x) for x in range(n_rbf)], dtype=np.float64
@@ -222,6 +195,17 @@ def derived_constants(config: dict) -> list[tuple[str, np.ndarray]]:
 
 def softplus(x: np.ndarray) -> np.ndarray:
     return np.log1p(np.exp(-np.abs(x))) + np.maximum(x, 0.0)
+
+
+def descriptor_policy() -> dict:
+    # Rule is part of evaluation code, not learned weights or repulsion choice.
+    from so3lr.mlff.nn.embed import embed_sparse as embed
+    if not hasattr(embed, "floor_descriptor_distance"):
+        return {"descriptor_distance_policy": "none"}
+    if embed.PAIR_FLOOR_WIDTH != .05 or embed.PAIR_FLOOR_ENERGY != 5.:
+        fail("unrecognized public descriptor floor; update converter/runtime")
+    return {"descriptor_distance_policy":"nlh_tanh_v1",
+            "descriptor_floor_width_angstrom":.05,"descriptor_floor_energy_ev":5.}
 
 
 def physical_tables(config: dict) -> list[tuple[str, np.ndarray]]:
@@ -243,6 +227,10 @@ def physical_tables(config: dict) -> list[tuple[str, np.ndarray]]:
             ("physical.nlh_a", np.asarray(ref.NLH_AA, dtype=np.float64)),
             ("physical.nlh_b", np.asarray(ref.NLH_BB, dtype=np.float64)),
         ]
+    if descriptor_policy()["descriptor_distance_policy"] != "none":
+        from so3lr.mlff.nn.embed.embed_sparse import nlh_reference_distance
+        tables.append(("geometry.descriptor_floor_reference_angstrom",
+                       np.asarray(nlh_reference_distance(),dtype=np.float64)))
     return tables
 
 
@@ -502,7 +490,7 @@ def main() -> None:
     emit("atomic_numbers_map", np.arange(1, 100, dtype=np.int64), "derived_constant")
 
     for name, table in physical_tables(config):
-        emit(name, maybe_f32(table), "physical_constant")
+        emit(name, table if name.startswith("geometry.") else maybe_f32(table), "physical_constant")
 
     manifest_base = {
         "schema": SCHEMA,
@@ -520,6 +508,7 @@ def main() -> None:
         "modules": [],
     }
     manifest_base["architecture"]["module_type_registry"] = {}
+    manifest_base["architecture"].update(descriptor_policy())
     manifest_base["architecture"]["state_tensor_count"] = len(tensors)
     manifest_base["architecture"]["parameter_elements"] = int(
         sum(v.size for v in flat.values()))

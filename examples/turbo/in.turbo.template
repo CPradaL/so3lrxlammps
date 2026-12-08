@@ -9,7 +9,7 @@ boundary        f f f
 log             ${OUT_ROOT}/image_${IMAGE}/log.lammps
 read_data       ${DATA_FILE}
 
-pair_style      so3lr/turbo ${MODEL_FILE}
+pair_style      ${PAIR} ${MODEL_FILE}
 pair_coeff      * * H O
 
 neighbor        1.0 bin

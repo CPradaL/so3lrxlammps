@@ -1,41 +1,64 @@
-# so3lr-lammps 0.5.0-rc2
+# so3lr-lammps 0.7.1
 
-Native GPU implementation of the **SO3LR** machine-learned force field for
-[LAMMPS](https://www.lammps.org). Forces come from hand-written C++/CUDA/Kokkos
-kernels: no Python, JAX or PyTorch runs during a simulation.
+Native GPU implementation of the **SO3LR** machine-learned force fields,
+including **SO3LR Tauri**, for [LAMMPS](https://www.lammps.org). Forces come
+from hand-written C++/CUDA/Kokkos kernels: no Python, JAX or PyTorch runs
+during a simulation.
 
-Three pair styles are provided:
+> **0.7.1** follows the 0.7.0-rc1 release candidate: a single-precision turbo
+> style, faster turbo exchange and a 3.5× cheaper heat current
+> ([CHANGELOG.md](CHANGELOG.md)). Installation and speed tests:
+> [docs/EVALUATION.md](docs/EVALUATION.md).
+
+The package provides five pair styles and the built-in `so3lr/current`
+compute for Green–Kubo thermal conductivity.
 
 | pair style | for | long range | parallelism |
 |---|---|---|---|
-| `so3lr/native/mpi` | one system of any size: molecules, liquids, membranes, materials | electrostatics and dispersion to a 12 Å cutoff | spatial decomposition, one MPI rank per GPU, multi-node |
-| `so3lr/native/pme` | periodic bulk systems that need the full long-range sum | electrostatic PME + C6 dispersion PME, with the model's real-space terms | 1, 2, 4 or 8 MPI ranks, one per GPU |
+| `so3lr/tauri` | **new:** MD with SO3LR Tauri models in a periodic box; mixed precision, the fastest style | electrostatic PME + C6 dispersion PME, with the model's real-space terms | spatial decomposition, one MPI rank per GPU, multi-node |
+| `so3lr/native/pme` | the same physics in full double precision (reference) | as `so3lr/tauri` | as `so3lr/tauri` |
+| `so3lr/native/mpi` | one system of any size, finite-range long-range terms; the original SO3LR model; molecules without periodic boundaries | electrostatics and dispersion to the model's cutoff | spatial decomposition, multi-node |
 | `so3lr/turbo` | many small, independent molecules at once (conformer or replica sampling) | cutoff, as `so3lr/native/mpi` | one LAMMPS partition per molecule, many molecules packed on one GPU |
+| `so3lr/tauri/turbo` | **new in 0.7.1:** as `so3lr/turbo` with the `so3lr/tauri` single-precision engine; Tauri models | as `so3lr/turbo` | as `so3lr/turbo` |
 
-## Features
+## What is new in 0.7.1
 
-- **SO3LR**, read from a native `.so3lr` model file. Widths, depth and
-  degree layout come from the model's architecture record, not the code.
-- **Total charge and spin multiplicity**, through SO3LR's trained charge and
-  spin embeddings, for `so3lr/native/mpi` and `so3lr/turbo`.
-- **Full SO3LR physics**: learned short-range energy, repulsion, and
-  long-range electrostatics and dispersion from the predicted charges and
-  ratios; with PME, both long-range terms are summed over all periodic images.
-- **Multi-GPU, multi-node** MD with periodic or non-periodic boundaries, NVE,
-  NVT and NPT (global virial).
-- **Validated against the JAX reference** in float64: forces agree to
-  ~1e-10 eV/Å or better for the cutoff style, and to ~1e-10 eV/Å with a global
-  virial within 1e-8 eV for PME; 1 GPU and several GPUs agree to rounding
-  ([VALIDATION.md](VALIDATION.md)).
+- **`so3lr/tauri/turbo`**: turbo on the single-precision engine of
+  `so3lr/tauri`, for the Tauri models: 1.6–2.3× faster than `so3lr/turbo`
+  (64 Tauri-M aspirin molecules on one A100: 5.5 ms/step), forces within
+  2.3e-5 eV/Å of the FP64 path, charged and open-shell molecules included.
+  [docs/TURBO.md](docs/TURBO.md)
+- **Turbo exchange**: 4 instead of 17 MPI collectives per force call and
+  shared-memory MPI in the turbo scripts: `so3lr/turbo` 1.4× faster than in
+  0.7.0-rc1, results unchanged.
+- **Thermal conductivity**: the heat current is 3.5× cheaper (3,000 water
+  atoms, sampling every fifth step: 230 → 66 ms/step), the current itself
+  unchanged. [docs/THERMAL_CONDUCTIVITY.md](docs/THERMAL_CONDUCTIVITY.md)
+
+## What is new in 0.7
+
+- **`so3lr/tauri`**: the short-range network runs in single precision on
+  restructured GPU kernels; positions, integration, long range, PME and all
+  accumulations stay in double precision. Energies agree with the FP64 style
+  to ≤ 4e-7 eV/atom and forces to ≤ 8e-6 eV/Å, with the same NVE energy
+  drift. About 5× faster than `so3lr/native/pme` for 24,000 water atoms on one
+  A100, and about half the memory. [docs/TAURI.md](docs/TAURI.md)
+- **Tauri models bundled**: Tauri-S, -M and -L (2606, 10 Å long-range export).
+- **Thermal conductivity**: `compute so3lr/current` now also runs with
+  `so3lr/tauri`, and a heat-current sample is 1.3× cheaper.
+- **Turbo**: 2.7–4.2× faster per step; validated with Tauri-M.
+
+Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
 - LAMMPS `patch_11Feb2026` (commit `b1ef9f45`), the validated host version;
 - an NVIDIA GPU with CUDA, cuBLAS and cuFFT (validated on A100, Kokkos `AMPERE80`);
-- MPI, CMake ≥ 3.16, a C++20 compiler supported by LAMMPS's bundled Kokkos;
-- LAMMPS built with `PKG_KOKKOS=ON` and `PKG_SO3LR=ON`. The pair styles use
-  Kokkos internally; LAMMPS's own Kokkos mode is **not** switched on at run
-  time (no `-k on`, `-sf kk`, `-pk kokkos`).
+- MPI, CMake ≥ 3.20, a C++20 compiler supported by LAMMPS's bundled Kokkos;
+- LAMMPS built with `PKG_KOKKOS=ON` and `PKG_SO3LR=ON` (built-in package).
+  `so3lr/tauri` and `so3lr/current` run in the LAMMPS Kokkos runtime
+  (`-k on`); `so3lr/native/mpi`, `so3lr/native/pme` and `so3lr/turbo` use
+  their internal Kokkos runtime and are launched without it.
 
 ## Installation
 
@@ -51,8 +74,8 @@ It detects your Slurm account and a project directory, asks for confirmation,
 and submits three chained jobs:
 1. fetch LAMMPS and add SO3LR to it;
 2. compile on a CPU node;
-3. check the result on a GPU: all three pair styles registered, single points
-   against the JAX reference, and a short turbo run.
+3. check the result on a GPU: all pair styles and `so3lr/current`
+   registered, single points against the JAX reference, and a short turbo run.
 
 When they finish:
 
@@ -78,11 +101,45 @@ cmake --build build --parallel 16 && cmake --install build
 ```
 
 Set `Kokkos_ARCH_*` for your GPU. Compiler, MPI and CUDA details are in
-[docs/INSTALL_BUILTIN.md](docs/INSTALL_BUILTIN.md). The cutoff and PME styles
-can also be built as a LAMMPS plugin without rebuilding LAMMPS; turbo cannot.
-See [docs/INSTALL_PLUGIN.md](docs/INSTALL_PLUGIN.md).
+[docs/INSTALL_BUILTIN.md](docs/INSTALL_BUILTIN.md). `so3lr/tauri`, turbo and
+thermal conductivity need this built-in installation; the external plugin
+([docs/INSTALL_PLUGIN.md](docs/INSTALL_PLUGIN.md)) covers only the cutoff
+and FP64 PME styles.
 
 ## Usage
+
+### Periodic Tauri MD: `so3lr/tauri`
+
+```lammps
+units           metal
+atom_style      atomic/kk
+atom_modify     map array sort 0 0.0
+boundary        p p p
+newton          on
+read_data       water.data
+run_style       verlet/kk
+pair_style      so3lr/tauri models/so3lr-tauri-m-2606-lr10.so3lr mesh 64 64 64 dispersion_mesh 32 32 32 smearing 2.0 2.0 remove_net_force yes
+pair_coeff      * * H O                 # element of each atom type, in type order
+neighbor        1.0 bin
+neigh_modify    every 1 delay 0 check yes
+comm_modify     cutoff 11.0             # long-range cutoff (10 Å) + skin
+fix             integrator all npt temp 300 300 0.05 iso 1 1 0.5 fixedpoint 0 0 0
+```
+
+One MPI rank per GPU, LAMMPS Kokkos enabled
+(`-k on g 1 -pk kokkos neigh half newton on comm no sort no atom/map no gpu/aware off`).
+[examples/tauri](examples/tauri) has the input and a MeluXina job script for
+1 GPU, 4 GPUs and two nodes.
+
+Scope: Tauri models (they have the C6-ratio head the PME dispersion needs),
+neutral singlets, a fully periodic orthorhombic box with its origin at (0,0,0)
+and every edge longer than twice the long-range cutoff; with NPT keep
+`fixedpoint 0 0 0`. Choose the PME meshes for your cell
+([docs/PME.md](docs/PME.md)). For a full-FP64 reference, replace
+`so3lr/tauri` by `so3lr/native/pme`: the same input and launch line work, and
+this is how the two styles were compared in validation.
+
+### Finite-range and non-periodic: `so3lr/native/mpi`
 
 ```lammps
 units           metal
@@ -90,7 +147,7 @@ atom_style      atomic
 newton          on
 read_data       system.data
 pair_style      so3lr/native/mpi models/so3lr.so3lr
-pair_coeff      * * C H O N            # element of each atom type, in type order
+pair_coeff      * * C H O N
 neighbor        1.0 bin
 neigh_modify    every 1 delay 0 check yes
 comm_modify     cutoff 13.0            # required: the long-range list is 12 Å
@@ -103,54 +160,25 @@ mpirun -np 1 lmp -in in.lammps                                              # 1 
 srun --ntasks=8 --ntasks-per-node=4 --gpus-per-task=1 --gpu-bind=single:1 lmp -in in.lammps   # 2 nodes
 ```
 
-Element symbols are case-insensitive (H to Es, Z = 1–99); atomic numbers are
-also accepted.
+Element symbols are case-insensitive; atomic numbers are also accepted.
+Two optional numbers after the model give the total charge and spin
+multiplicity (defaults 0 and 1), for example
+`pair_style so3lr/native/mpi models/so3lr.so3lr -1 2` for an anion doublet.
 
-### Charge and spin
+### Green–Kubo thermal conductivity
 
-Two optional numbers after the model give the system's total charge and spin
-multiplicity. The defaults are 0 and 1, a neutral singlet:
-
-```lammps
-pair_style      so3lr/native/mpi models/so3lr.so3lr -1 2    # anion, doublet
-```
-
-The run stops if either value is not an integer, or if the multiplicity does
-not fit the electron count (for example, an odd number of electrons with
-multiplicity 1). A net charge in a periodic cell gives a warning: the cutoff
-style's long-range Coulomb is truncated in real space, so the energy is
-defined, but there is no neutralizing background.
-
-### Periodic long range: `so3lr/native/pme`
-
-```lammps
-boundary        p p p
-pair_style      so3lr/native/pme /path/to/model.so3lr
-pair_coeff      * * H O
-comm_modify     cutoff 13.0
-fix             integrator all npt temp 300 300 0.1 iso 1 1 1.0 fixedpoint 0 0 0
-```
-
-The default settings are a 128³ mesh, four-node interpolation and smearing
-4 Å (electrostatics) / 2 Å (dispersion):
-`pair_style so3lr/native/pme MODEL [mesh NX NY NZ] [smearing E D] [profile N]`.
-Other mesh or smearing settings need their own convergence test. Use PME
-instead of the cutoff style, not with `kspace_style`: it already contains the
-whole long-range energy.
-
-PME needs a model with an explicit **C6-ratio head**. The bundled
-`models/so3lr.so3lr` has none, so convert a suitable checkpoint first
-([docs/MODEL_CONVERSION.md](docs/MODEL_CONVERSION.md)). It supports neutral
-singlets in a fully periodic, orthorhombic box with its origin at (0,0,0),
-every edge longer than twice the long-range cutoff (24 Å); with NPT, keep
-`fixedpoint 0 0 0`. It runs on 1, 2, 4 or 8 ranks. Details:
-[docs/PME.md](docs/PME.md).
+`compute J all so3lr/current com` supplies the extensive heat current to
+LAMMPS `fix ave/correlate`, with `so3lr/tauri` or `so3lr/native/pme`
+(`remove_net_force no`). The current itself is always computed in double
+precision. [examples/thermal](examples/thermal) has equilibration, sampling,
+online integration and an optional analyzer; see
+[docs/THERMAL_CONDUCTIVITY.md](docs/THERMAL_CONDUCTIVITY.md).
 
 ### Many molecules on one GPU: `so3lr/turbo`
 
 Each molecule is its own LAMMPS partition (one MPI rank) with its own data,
-fixes and output. The style batches all partitions on a GPU into one
-evaluation per step. Inputs use world variables:
+fixes and output; the style batches all partitions on a GPU into one
+evaluation per step:
 
 ```lammps
 variable        DATA world mol_a.data mol_b.data mol_c.data mol_d.data
@@ -166,70 +194,70 @@ pair_coeff      * * C H O N
 mpirun -np 4 lmp -partition 4x1 -in in.turbo
 ```
 
-Turbo requires non-periodic boundaries, at least two partitions per GPU, and
-the same number of force calls in every partition (no NPT). See
-[docs/TURBO.md](docs/TURBO.md) and [examples/turbo](examples/turbo).
+See [docs/TURBO.md](docs/TURBO.md) and [examples/turbo](examples/turbo).
 
 ## Models
 
-The SO3LR model is included: `models/so3lr.so3lr` (4.5 Å short-range and
-12 Å long-range cutoffs, elements Z = 1–99). One A100-40GB comfortably holds
-about 24,000 atoms; one node of four holds about 96,000. Memory, not GPU
-occupancy, limits the load per GPU: throughput per GPU is flat from ~3,000
-atoms up to the memory limit.
+| file | model | use with |
+|---|---|---|
+| `models/so3lr-tauri-{s,m,l}-2606-lr10.so3lr` | SO3LR Tauri S / M / L, Z = 1–85 | `so3lr/tauri`, `so3lr/native/pme` (and the cutoff and turbo styles) |
+| `models/so3lr.so3lr` | original SO3LR, Z = 1–99 | `so3lr/native/mpi`, `so3lr/turbo` |
 
-Other or retrained SO3LR checkpoints are converted once with the tools in
+The Tauri weights are under CC BY-NC 4.0. **If you use the models, cite the
+SO3LR papers** listed in [models/README.md](models/README.md):
+Kabylda et al., arXiv:2611.06237 (2026), <https://doi.org/10.48550/arXiv.2611.06237>;
+Kabylda et al., J. Am. Chem. Soc. 147, 33723 (2025), <https://doi.org/10.1021/jacs.5c09558>.
+
+Other checkpoints are converted once with
 [tools/checkpoint_conversion](tools/checkpoint_conversion)
-([docs/MODEL_CONVERSION.md](docs/MODEL_CONVERSION.md)). Loading a model checks
-its architecture against what this build supports, and refuses anything
-unsupported with a list of the offending features.
+([docs/MODEL_CONVERSION.md](docs/MODEL_CONVERSION.md)).
 
 ## Performance
 
-On MeluXina A100-40GB with SO3LR and `so3lr/native/mpi`:
-- **1 GPU:** about 73k atom-steps/s.
-- **24k atoms:** 264k atom-steps/s on 4 GPUs.
-- **192k atoms:** 1.59M atom-steps/s on 32 GPUs, 2.26M on 64.
-- **Strong scaling:** stays useful down to ~3,000 atoms per GPU.
+`so3lr/tauri`, Tauri-M, water, NPT, 0.5 fs, A100-40GB, ms per step:
 
-`so3lr/native/pme` costs about 15% of throughput on one GPU. Its long-range
-correction is not spatially decomposed, so on 8 GPUs it reaches about half the
-cutoff style's throughput. Benchmark scripts, the capacity table and both
-styles' scaling are in [examples/scaling](examples/scaling).
+| atoms | 1 GPU | 4 GPUs | 8 GPUs (2 nodes) |
+|---|---|---|---|
+| 3,000 | 14.5 | 9.2 | — |
+| 24,000 | 70.2 | 26.3 | 19.9 |
+| 96,000 | — | — | 49.8 |
+
+9.2 ms/step is ~4.7 ns/day. At ~440 KiB per atom, an A100-40GB should hold
+about 90,000 Tauri-M atoms (estimate; 24,000 atoms use 11.4 GB).
+`so3lr/turbo`: 64 aspirin molecules on one A100 take 13.7 ms per step, 24×
+the throughput of running them one after another. Earlier figures for the
+FP64 styles and the scaling scripts are in [examples/scaling](examples/scaling).
 
 ## Examples and tests
 
 | directory | content |
 |---|---|
-| `examples/water`, `examples/alanine` | first runs: periodic water, an isolated peptide |
-| `examples/pme` | PME check against JAX and an NPT run (MeluXina job script) |
-| `examples/turbo` | turbo on 1 and 4 GPUs (MeluXina job scripts) |
-| `examples/scaling` | strong/weak scaling benchmark, cutoff or PME |
+| `examples/tauri` | `so3lr/tauri` water NPT, MeluXina job script (1 GPU, 4 GPUs, 2 nodes) |
+| `examples/water`, `examples/alanine` | first runs with the cutoff style: periodic water, an isolated peptide |
+| `examples/pme` | FP64 PME check against JAX and an NPT run |
+| `examples/thermal` | Tauri-M water equilibration, NVE heat-current sampling, online integration, optional offline analysis |
+| `examples/turbo` | turbo on 1 and 4 GPUs |
+| `examples/scaling` | strong/weak scaling benchmark |
 | `examples/meluxina` | installation and checkpoint conversion jobs |
-| `tests/jaxref` | single points against the JAX reference (references included) |
-| `tests/pme` | PME host and MPI tests; JAX reference generator and comparison |
-| `tests/turbo` | turbo against `so3lr/native/mpi` on neutral, charged and open-shell molecules |
+| `tests/jaxref`, `tests/pme`, `tests/turbo` | single points against the JAX reference; PME host/MPI tests; turbo against the ordinary style |
 
-`tools/validate_release.sh` runs the static checks and `tools/validate_pme_host.sh`
-the PME host tests (no GPU needed).
+`tools/validate_release.sh` runs the static checks and the PME host tests (no
+GPU needed).
 
 ## Documentation
 
-- [docs/INSTALL_BUILTIN.md](docs/INSTALL_BUILTIN.md): building into LAMMPS
-- [docs/INSTALL_PLUGIN.md](docs/INSTALL_PLUGIN.md): plugin build
-- [docs/PME.md](docs/PME.md): PME mode
+- [docs/TAURI.md](docs/TAURI.md): `so3lr/tauri`, precision, accuracy, performance
+- [docs/EVALUATION.md](docs/EVALUATION.md): tests for this release candidate
+- [docs/INSTALL_BUILTIN.md](docs/INSTALL_BUILTIN.md), [docs/INSTALL_PLUGIN.md](docs/INSTALL_PLUGIN.md): building
+- [docs/PME.md](docs/PME.md): PME settings
 - [docs/TURBO.md](docs/TURBO.md): turbo mode
+- [docs/THERMAL_CONDUCTIVITY.md](docs/THERMAL_CONDUCTIVITY.md): heat current and Green–Kubo
 - [docs/MODEL_CONVERSION.md](docs/MODEL_CONVERSION.md): checkpoints to `.so3lr`
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): what is supported and validated
-- [VALIDATION.md](VALIDATION.md): validation record
-- [CHANGELOG.md](CHANGELOG.md), [PROVENANCE.md](PROVENANCE.md),
-  [docs/MERGE_NOTES_0.5.md](docs/MERGE_NOTES_0.5.md),
+- [VALIDATION.md](VALIDATION.md), [CHANGELOG.md](CHANGELOG.md), [PROVENANCE.md](PROVENANCE.md),
   [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)
 
-## Status
+## Status and license
 
-0.5.0-rc2 is a release candidate for the SO3LR collaboration. The fresh GPU
-build, the regression of every mode and the PME checks passed on MeluXina
-([VALIDATION.md](VALIDATION.md)); the external-plugin build of the PME style is
-not yet tested. Its source licence is pending
-([LICENSE_STATUS.md](LICENSE_STATUS.md)).
+See [VALIDATION.md](VALIDATION.md) for what was tested and
+[LICENSE_STATUS.md](LICENSE_STATUS.md) for the licenses of the source and models.

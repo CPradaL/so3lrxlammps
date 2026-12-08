@@ -34,13 +34,13 @@ extern "C" void lammpsplugin_init(void *lmp, void *handle, void *regfunc) {
   (*register_plugin)(&plugin, lmp);
 
   plugin.name = "so3lr/native/mpi";
-  plugin.info = "SO3LR native ownership-aware MPI pair style 0.5.0-rc2";
+  plugin.info = "SO3LR native ownership-aware MPI pair style 0.6.1";
   plugin.creator.v1 =
       reinterpret_cast<lammpsplugin_factory1 *>(&so3lr_native_mpi_creator);
   (*register_plugin)(&plugin, lmp);
 
   plugin.name = "so3lr/native/pme";
-  plugin.info = "SO3LR native dual-PME pair style 0.5.0-rc2";
+  plugin.info = "SO3LR native dual-PME pair style 0.6.1";
   plugin.creator.v1 =
       reinterpret_cast<lammpsplugin_factory1 *>(&so3lr_native_pme_creator);
   (*register_plugin)(&plugin, lmp);

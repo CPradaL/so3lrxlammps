@@ -9,6 +9,7 @@
 #include "so3lr/pme/sr_capacity.hpp"
 #include "so3lr/pme/pair_candidate_cache.hpp"
 #include "so3lr/pme/dispersion_bridge.hpp"
+#include "so3lr/pme/force_policy.hpp"
 #include "so3lr_element_map.h"
 
 #include "atom.h"
@@ -24,6 +25,7 @@
 #include "utils.h"
 
 #include "so3lr/kokkos_node_feature_exchange.hpp"
+#include "so3lr/thermal_dev1_audit.hpp"
 #include "so3lr/kokkos_physical_long_range_exchange.hpp"
 #include "so3lr/so3lr_repulsion_setup.hpp"
 #include "so3lr/lammps_neighbor_adapter.hpp"
@@ -216,7 +218,7 @@ struct DeviceCandidateGraph {
 void upload_device_candidate_graph(
     DeviceCandidateGraph &result,
     const so3lr::LammpsCompactGraph &candidate, const char *prefix) {
-  if (candidate.nodes() == 0 || candidate.interactions() == 0 ||
+  if (candidate.nodes() == 0 ||
       candidate.source_atom_rows.size() != candidate.nodes() ||
       candidate.senders.size() != candidate.receivers.size())
     throw std::runtime_error("SO3LR invalid persistent candidate graph");
@@ -267,8 +269,8 @@ void upload_device_candidate_graph(
 
 std::size_t count_active_device_edges(
     const DeviceCandidateGraph &candidate, const DoubleView &positions,
-    double cutoff, const char *label) {
-  if (!(cutoff > 0.0) || candidate.edges == 0 ||
+    double cutoff, const char *label, bool allow_empty = false) {
+  if (!(cutoff > 0.0) || (!allow_empty && candidate.edges == 0) ||
       candidate.source_rows == 0 ||
       candidate.source_atom_rows.extent(0) < candidate.source_rows ||
       candidate.senders.extent(0) < candidate.edges ||
@@ -295,7 +297,7 @@ std::size_t count_active_device_edges(
         if (r2 > 0.0 && r2 < cutoff2) ++count;
       },
       active);
-  if (active == 0)
+  if (active == 0 && !allow_empty)
     throw std::runtime_error("SO3LR persistent device active graph is empty");
   return active;
 }
@@ -321,7 +323,7 @@ void compact_active_device_graph(
   const std::size_t node_capacity =
       logical_nodes + 1;  // caller guarantees at least one dummy node
   const std::size_t edge_capacity = senders.extent(0);
-  if (!(cutoff > 0.0) || active_edges == 0 ||
+  if (!(cutoff > 0.0) ||
       logical_nodes == 0 || active_edges > edge_capacity ||
       vectors.extent(0) != edge_capacity * 3 ||
       receivers.extent(0) != edge_capacity)
@@ -344,6 +346,10 @@ void compact_active_device_graph(
       candidate.senders.extent(0) < candidate.edges ||
       candidate.receivers.extent(0) < candidate.edges)
     throw std::runtime_error("SO3LR persistent compact topology mismatch");
+  // The full retained buffer has just been filled with out-of-cutoff dummy
+  // pairs. With no physical pairs this is the exact zero LR contribution;
+  // do not skip any subsequent field/seed/MPI exchanges for this rank.
+  if (active_edges == 0) return;
   const auto source_rows = candidate.source_atom_rows;
   const auto candidate_senders = candidate.senders;
   const auto candidate_receivers = candidate.receivers;
@@ -1026,6 +1032,7 @@ struct PersistentCache {
   ExchangePlan sr_plan;
   ExchangePlan lr_plan;
   ExchangePayloadArena payload_arena;
+  so3lr::atomic_virial::Workspace thermal_dev1_virial;
 
   bool workspace_valid = false;
   std::size_t nlocal_capacity = 0;
@@ -1107,9 +1114,32 @@ void PairSO3LRNativePME::allocate() {
     for (int j = i; j <= n; ++j) setflag[i][j] = 0;
 }
 
+void *PairSO3LRNativePME::extract(const char *key, int &dimension) {
+  if (std::strcmp(key, "so3lr/thermal/v1") != 0) return nullptr;
+  dimension = 0;
+  thermal_requested_ = true;
+  auto &s = thermal_snapshot_;
+  s.model = model_.get();
+  auto &p = s.parameters;
+  p.mesh = pme_settings_.mesh;
+  p.dispersion_mesh = pme_settings_.dispersion_grid();
+  p.short_cutoff = short_range_cutoff_;
+  p.long_cutoff = long_range_cutoff_;
+  p.electro_smear = pme_settings_.electro_smearing;
+  p.dispersion_smear = pme_settings_.dispersion_smearing;
+  if (long_range_model_) {
+    const auto &lr = long_range_model_->parameters();
+    p.charge_width = lr.electrostatic_sigma;
+    p.electro_cuton = lr.electrostatic_cuton;
+    p.dispersion_cuton = lr.dispersion_cuton;
+  }
+  s.projected = pme_settings_.remove_net_force;
+  return &s;
+}
+
 void PairSO3LRNativePME::settings(int narg, char **arg) {
   if (narg < 1)
-    error->all(FLERR, "Expected pair_style so3lr/native/pme MODEL [mesh NX NY NZ] [smearing ELECTRO DISPERSION] [profile N]");
+    error->all(FLERR, "Expected pair_style so3lr/native/pme MODEL [mesh NX NY NZ] [dispersion_mesh NX NY NZ] [smearing ELECTRO DISPERSION] [profile N] [remove_net_force yes|no]");
   model_path_ = arg[0];
   total_charge_ = 0.0;
   multiplicity_ = 1.0;
@@ -1188,9 +1218,6 @@ double PairSO3LRNativePME::init_one(int i, int j) {
 }
 
 void PairSO3LRNativePME::init_style() {
-  // Deliberate first-release PME scope; cutoff/turbo styles are separate.
-  if (comm->nprocs != 1 && comm->nprocs != 2 && comm->nprocs != 4 && comm->nprocs != 8)
-    error->all(FLERR, "SO3LR native PME supports 1/2/4/8 MPI ranks");
   if (total_charge_ != 0.0 || multiplicity_ != 1.0)
     error->all(FLERR, "SO3LR native PME requires neutral singlet");
   if (!domain->xperiodic || !domain->yperiodic || !domain->zperiodic || domain->triclinic)
@@ -1209,6 +1236,9 @@ void PairSO3LRNativePME::init_style() {
     error->all(FLERR,
                "Pair style so3lr/native/pme coefficients are missing");
   setup_charge_spin();
+  if (comm->me == 0)
+    utils::logmesg(lmp, "SO3LR PME remove_net_force: {} (energy and strain virial unchanged)\n",
+                   pme_settings_.remove_net_force ? "yes" : "no");
 
   auto *sr = neighbor->add_request(this, NeighConst::REQ_FULL);
   sr->set_id(0);
@@ -1474,7 +1504,7 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
     const std::size_t lr_pairs = count_active_device_edges(
         persistent_->device_lr_candidate,
         persistent_->device_atom_positions, long_range_cutoff_,
-        "so3lr_mpi_count_active_lr");
+        "so3lr_mpi_count_active_lr", true);
     const bool workspace_cache_hit =
         persistent_->workspace_valid &&
         nlocal <= persistent_->nlocal_capacity &&
@@ -1496,7 +1526,8 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
       persistent_->lr_node_capacity = retained_capacity(
           persistent_->lr_node_capacity, lr_nodes + 1, 64);
       persistent_->lr_pair_capacity = retained_capacity(
-          persistent_->lr_pair_capacity, lr_pairs, 4096);
+          persistent_->lr_pair_capacity,
+          std::max<std::size_t>(lr_pairs, 1), 4096);
       const std::size_t sr_node_capacity = persistent_->sr_node_capacity;
       const std::size_t sr_edge_capacity = persistent_->sr_edge_capacity;
       const std::size_t lr_node_capacity = persistent_->lr_node_capacity;
@@ -1960,6 +1991,23 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
     const auto sr_virial = local_virial(
         sr_vectors, force_model_->edge_energy_gradients(sr_workspace),
         "so3lr_mpi_sr_virial");
+    if (const char *prefix = std::getenv("SO3LR_DEV1_SR_VIRIAL_PREFIX")) {
+      so3lr::thermal_dev1::audit_sr_path(
+          prefix, comm->me, comm->nprocs, static_cast<long long>(update->ntimestep),
+          call_index, graphs.short_range.tags, nlocal, sr_edges,
+          sr_vectors, force_model_->edge_energy_gradients(sr_workspace),
+          sr_senders, sr_receivers, sr_virial, sr_plan, world,
+          persistent_->thermal_dev1_virial,
+          [&](std::size_t send, std::size_t receive) {
+            return acquire_payload_views(persistent_->payload_arena, send, receive);
+          },
+          [&](const DoubleView &send, const DoubleView &receive) {
+            device_alltoallv(send, receive, sr_plan.ghost_counts,
+                sr_plan.ghost_displacements, sr_plan.publish_counts,
+                sr_plan.publish_displacements, 6, world,
+                "MPI_Alltoallv dev1 ghost-to-owner SR atomic virials");
+          });
+    }
     const auto lr_virial = local_virial(
         lr_vectors, lr_workspace.pair_force_vectors, "so3lr_mpi_lr_virial");
     std::array<double, 6> local_total_virial{};
@@ -1989,13 +2037,27 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
         Kokkos::HostSpace(), owned_energy);
     const auto host_forces = Kokkos::create_mirror_view_and_copy(
         Kokkos::HostSpace(), owned_forces);
+    std::array<double, 3> force_mean{};
+    if (pme_settings_.remove_net_force) {
+      // Only assembled model forces are projected. External fixes and other
+      // contributions already in atom->f must not be modified. Each owned
+      // atom contributes exactly once, irrespective of rank population.
+      std::array<double, 3> local_sum{}, global_sum{};
+      for (std::size_t node = 0; node < nlocal; ++node)
+        for (std::size_t c = 0; c < 3; ++c)
+          local_sum[c] += host_forces(node * 3 + c);
+      mpi_require(MPI_Allreduce(local_sum.data(), global_sum.data(), 3,
+                                MPI_DOUBLE, MPI_SUM, world),
+                  "MPI_Allreduce model force for net-force removal");
+      force_mean = so3lr_pme::mean_model_force(global_sum, global_nodes);
+    }
     double global_energy_diagnostic = local_energy;
     double global_max_force = 0.0;
     if (phase_profile || !reported_) {
       double local_max_force = 0.0;
       for (std::size_t flat = 0; flat < nlocal * 3; ++flat)
         local_max_force =
-            std::max(local_max_force, std::abs(host_forces(flat)));
+            std::max(local_max_force, std::abs(host_forces(flat) - force_mean[flat % 3]));
       mpi_require(MPI_Allreduce(&local_energy, &global_energy_diagnostic, 1,
                                 MPI_DOUBLE, MPI_SUM, world),
                   "MPI_Allreduce diagnostic energy");
@@ -2065,8 +2127,27 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
 
     for (std::size_t node = 0; node < nlocal; ++node) {
       for (std::size_t component = 0; component < 3; ++component)
-        atom->f[node][component] += host_forces(node * 3 + component);
+        atom->f[node][component] += host_forces(node * 3 + component) - force_mean[component];
       if (eflag_atom) eatom[node] += host_energy(node);
+    }
+    // Opt-in current interface captures the ACTUAL ordinary model results.
+    // Never reevaluate or overwrite forces/energy here. The current consumer
+    // runs separately at completed timesteps and audits its tensor backend
+    // against these owned rows. No current request means no snapshot copies.
+    if (thermal_requested_) {
+      auto &s = thermal_snapshot_;
+      ++s.generation;
+      s.timestep = static_cast<std::int64_t>(update->ntimestep);
+      s.lengths = {domain->xprd, domain->yprd, domain->zprd};
+      s.tags.resize(nlocal);s.atomic_numbers.resize(nlocal);
+      s.positions.resize(3*nlocal);s.energy.resize(nlocal);s.forces.resize(3*nlocal);
+      for (std::size_t i=0;i<nlocal;++i) {
+        s.tags[i]=static_cast<std::int64_t>(atom->tag[i]);
+        s.atomic_numbers[i]=type_to_atomic_number_[static_cast<std::size_t>(atom->type[i])];
+        s.energy[i]=host_energy(i);
+        for(int a=0;a<3;++a) {s.positions[3*i+a]=atom->x[i][a];s.forces[3*i+a]=host_forces(3*i+a);}
+      }
+      s.strain_virial=local_total_virial;
     }
     // LAMMPS performs the inter-rank reduction of these local contributions.
     // Replicating the already-global values here would multiply energy/virial
@@ -2191,7 +2272,9 @@ void PairSO3LRNativePME::compute(int eflag, int vflag) {
       reported_ = true;
     }
   } catch (const std::exception &exc) {
-    error->all(FLERR, "SO3LR MPI-native LAMMPS evaluation failed: {}",
+    // Exceptions can be rank-local while peers are already in a collective.
+    // error->all is itself collective and can deadlock in that situation.
+    error->one(FLERR, "SO3LR MPI-native LAMMPS evaluation failed: {}",
                exc.what());
   }
 }

@@ -31,7 +31,7 @@ python analyze_scaling.py --results-dir results/so3lr/ib --plots-dir plots/so3lr
   `analyze_scaling.py` reads the timed run.
 - **PME.** `PAIR=so3lr/native/pme` runs the same sweep with the PME style
   (default settings) for models with a C6-ratio head. Results go to
-  `results/<model>-pme/`; only 1, 2, 4 and 8 GPUs are submitted.
+  `results/<model>-pme/`. This sweep submits PME up to 16 GPUs.
 - **Launch.** Inputs set `comm_modify cutoff 13.0` and are launched with one
   MPI rank per GPU, without LAMMPS's global Kokkos switches.
 

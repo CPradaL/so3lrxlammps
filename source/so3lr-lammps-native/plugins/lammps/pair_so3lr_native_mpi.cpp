@@ -14,6 +14,7 @@
 #include "utils.h"
 
 #include "so3lr/kokkos_node_feature_exchange.hpp"
+#include "so3lr/thermal_dev1_audit.hpp"
 #include "so3lr/kokkos_physical_long_range_exchange.hpp"
 #include "so3lr/so3lr_repulsion_setup.hpp"
 #include "so3lr/lammps_neighbor_adapter.hpp"
@@ -1013,6 +1014,7 @@ struct PersistentCache {
   ExchangePlan sr_plan;
   ExchangePlan lr_plan;
   ExchangePayloadArena payload_arena;
+  so3lr::atomic_virial::Workspace thermal_dev1_virial;
 
   bool workspace_valid = false;
   std::size_t nlocal_capacity = 0;
@@ -1764,6 +1766,23 @@ void PairSO3LRNativeMPI::compute(int eflag, int vflag) {
     const auto sr_virial = local_virial(
         sr_vectors, force_model_->edge_energy_gradients(sr_workspace),
         "so3lr_mpi_sr_virial");
+    if (const char *prefix = std::getenv("SO3LR_DEV1_SR_VIRIAL_PREFIX")) {
+      so3lr::thermal_dev1::audit_sr_path(
+          prefix, comm->me, comm->nprocs, static_cast<long long>(update->ntimestep),
+          call_index, graphs.short_range.tags, nlocal, sr_edges,
+          sr_vectors, force_model_->edge_energy_gradients(sr_workspace),
+          sr_senders, sr_receivers, sr_virial, sr_plan, world,
+          persistent_->thermal_dev1_virial,
+          [&](std::size_t send, std::size_t receive) {
+            return acquire_payload_views(persistent_->payload_arena, send, receive);
+          },
+          [&](const DoubleView &send, const DoubleView &receive) {
+            device_alltoallv(send, receive, sr_plan.ghost_counts,
+                sr_plan.ghost_displacements, sr_plan.publish_counts,
+                sr_plan.publish_displacements, 6, world,
+                "MPI_Alltoallv dev1 ghost-to-owner SR atomic virials");
+          });
+    }
     const auto lr_virial = local_virial(
         lr_vectors, lr_workspace.pair_force_vectors, "so3lr_mpi_lr_virial");
     std::array<double, 6> local_total_virial{};

@@ -20,6 +20,10 @@ sbatch --account=PROJECT submit_4gpu.sh
 ```
 
 The model is `models/so3lr.so3lr` unless `SO3LR_MODEL` names another file.
+`SO3LR_TURBO_PAIR=so3lr/tauri/turbo` (0.7.1) runs the images on the
+single-precision engine; use it with a Tauri model, e.g.
+`SO3LR_MODEL=$RELEASE/models/so3lr-tauri-m-2606-lr10.so3lr`. The MPI ranks of
+the images use shared memory (`OMPI_MCA_btl=self,sm,tcp`).
 
 Set `RUN_STEPS=2000` before submission to override the default. To change
 `IMAGES_PER_GPU`, also request that many Slurm tasks on one GPU, or four times

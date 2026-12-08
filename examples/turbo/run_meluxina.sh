@@ -22,6 +22,11 @@ required_tasks=$((SO3LR_TURBO_GROUPS * IMAGES_PER_GPU))
   exit 2
 }
 RUN_STEPS=${RUN_STEPS:-1000}
+PAIR=${SO3LR_TURBO_PAIR:-so3lr/turbo}  # 0.7.1: or so3lr/tauri/turbo (single precision)
+[[ "${PAIR}" == so3lr/turbo || "${PAIR}" == so3lr/tauri/turbo ]] || {
+  echo 'SO3LR_TURBO_PAIR must be so3lr/turbo or so3lr/tauri/turbo' >&2
+  exit 2
+}
 [[ "${RUN_STEPS}" =~ ^[0-9]+$ && "${RUN_STEPS}" -ge 1 ]] || {
   echo 'RUN_STEPS must be a positive integer' >&2
   exit 2
@@ -47,12 +52,14 @@ done
 mkdir -p "${RESULT_DIR}"
 
 export OMP_NUM_THREADS=1 OMP_PROC_BIND=false
-export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,tcp OMPI_MCA_mtl=^ofi
+# 0.7.1: shared memory between the molecules' ranks on a node (TCP loopback
+# cost 7-21% per step); TCP stays for ranks on other nodes.
+export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,sm,tcp OMPI_MCA_mtl=^ofi
 export UCX_TLS=tcp,self UCX_IB_GPU_DIRECT_RDMA=no UCX_MEMTYPE_CACHE=n
 export LD_LIBRARY_PATH="${SO3LR_INSTALL_ROOT}/install/lib64:${SO3LR_INSTALL_ROOT}/install/lib:${LD_LIBRARY_PATH:-}"
 "${LMP}" -h > "${RESULT_DIR}/lammps-help.txt"
 grep -Eq '(^|[[:space:]])so3lr/native/mpi([[:space:]]|$)' "${RESULT_DIR}/lammps-help.txt"
-grep -Eq '(^|[[:space:]])so3lr/turbo([[:space:]]|$)' "${RESULT_DIR}/lammps-help.txt"
+grep -Eq "(^|[[:space:]])${PAIR}([[:space:]]|$)" "${RESULT_DIR}/lammps-help.txt"
 
 pids=()
 for ((group=0; group<SO3LR_TURBO_GROUPS; ++group)); do
@@ -76,7 +83,7 @@ for ((group=0; group<SO3LR_TURBO_GROUPS; ++group)); do
       "${LMP}" -partition "${IMAGES_PER_GPU}x1" -plog none \
       -pscreen "${group_dir}/screens/screen" \
       -var OUT_ROOT "${group_dir}" -var NIMAGES "${IMAGES_PER_GPU}" \
-      -var MODEL_FILE "${MODEL}" -var DATA_FILE "${DATA}" \
+      -var MODEL_FILE "${MODEL}" -var DATA_FILE "${DATA}" -var PAIR "${PAIR}" \
       -var RUN_STEPS "${RUN_STEPS}" -in "${group_dir}/input.in" \
       > "${group_dir}/universe.stdout" 2>&1
   ) &
@@ -99,7 +106,7 @@ for ((group=0; group<SO3LR_TURBO_GROUPS; ++group)); do
     }
   done
 done
-printf 'status=PASS\ngroups=%s\nimages_per_gpu=%s\nsteps=%s\n' \
-  "${SO3LR_TURBO_GROUPS}" "${IMAGES_PER_GPU}" "${RUN_STEPS}" \
+printf 'status=PASS\npair=%s\ngroups=%s\nimages_per_gpu=%s\nsteps=%s\n' \
+  "${PAIR}" "${SO3LR_TURBO_GROUPS}" "${IMAGES_PER_GPU}" "${RUN_STEPS}" \
   > "${RESULT_DIR}/status.txt"
 echo "SO3LR_TURBO_EXAMPLE=PASS result_dir=${RESULT_DIR}"

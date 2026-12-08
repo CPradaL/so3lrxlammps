@@ -68,6 +68,7 @@ void KokkosTransformerStack012::launch_device(
     const TransformerStack012DeviceWorkspace &workspace) const {
   stack01_.launch_device(atomic_numbers, distances, sh_vectors, senders,
                          receivers, workspace.stack01);
+  workspace.block2.attention.descriptor_atomic_numbers=atomic_numbers;
   block2_.launch_device(
       workspace.stack01.block1.post_attention.final_inv,
       workspace.stack01.block1.post_attention.final_ev, distances, sh_vectors,
