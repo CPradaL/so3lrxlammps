@@ -1,6 +1,7 @@
 #pragma once
 
 #include "so3lr/native_model.hpp"
+#include "so3lr/descriptor_floor.hpp"
 
 #include <Kokkos_Core.hpp>
 #include <cublas_v2.h>
@@ -53,6 +54,9 @@ struct IntegratedBlock0DeviceWorkspace {
   bool reuse_geometry = false;
   mutable std::size_t geometry_computes = 0, geometry_reuses = 0;
   DoubleView embedding, cutoff, radial_basis, edge_ev_invariants;
+  // Atomic species supplied by the owning stack; physical distances stay separate.
+  mutable Kokkos::View<std::int64_t*> descriptor_atomic_numbers;
+  mutable DoubleView descriptor_distances, descriptor_derivatives;
   DoubleView rbf_hidden, ev_hidden, filter_inv, filter_ev;
   std::array<DoubleView, 5> qkv;
   DoubleView invariant_update, equivariant_update;
@@ -125,6 +129,7 @@ class KokkosIntegratedBlock0 {
   std::size_t persistent_device_bytes_ = 0;
   std::size_t block_index_ = 0;
   bool shared_kokkos_stream_ = false;
+  DescriptorFloorPolicy descriptor_floor_;
 };
 
 }  // namespace so3lr

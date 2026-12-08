@@ -160,6 +160,7 @@ struct So3lrArchitecture {
   // the manifest's module tree to find it.
   double attention_norm_value = 1.0;
   RepulsionKind repulsion = RepulsionKind::None;
+  bool descriptor_distance_floor = false;
 
   // --- optional operator flags (all false for a v1 checkpoint) ----------------
   bool use_rms_norm = false;

@@ -1,9 +1,9 @@
 # Examples
 
 All inputs take file paths through LAMMPS `-var` arguments. Run them on a GPU
-node with one MPI rank per GPU. Do not add LAMMPS's own Kokkos switches
-(`-k on`, `-sf kk`, `-pk kokkos`): the pair styles run their own Kokkos/CUDA
-runtime. On MeluXina, `source <install root>/use-lammps-so3lr.env` first.
+node with one MPI rank per GPU. The ordinary examples below use the pair
+style's internal Kokkos/CUDA runtime. The `tauri` and thermal examples run in the
+LAMMPS Kokkos runtime with their own launch recipe (see their README). On MeluXina, `source <install root>/use-lammps-so3lr.env` first.
 
 ## First runs
 
@@ -43,7 +43,9 @@ multiplicity after the model: `pair_style so3lr/native/mpi MODEL -1 2`.
 
 | directory | content |
 |---|---|
+| `tauri/` | `so3lr/tauri`: periodic Tauri water NPT, 1 GPU to two nodes (MeluXina job script) |
 | `water/`, `alanine/` | the first runs above |
+| `thermal/` | fixed-volume NVE heat current and Green–Kubo conductivity |
 | `turbo/` | `so3lr/turbo`: independent molecules packed on 1 or 4 GPUs (MeluXina job scripts) |
 | `scaling/` | strong- and weak-scaling benchmark, and per-model GPU capacity |
 | `meluxina/` | installation jobs and checkpoint conversion on MeluXina |

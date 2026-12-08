@@ -1,10 +1,12 @@
 #pragma once
 
 #include "so3lr/kokkos_packed_so3lr_evaluator.hpp"
+#include "so3lr/kokkos_packed_so3lr_evaluator_fp32.hpp"  // dev_34_turbo
 #include "so3lr/so3lr_charge_spin.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace so3lr {
@@ -41,16 +43,32 @@ struct TurboReplicaBatchResult {
 // one packed device evaluation and scatters the outputs without mixing images.
 class KokkosTurboReplicaBridge {
  public:
-  explicit KokkosTurboReplicaBridge(const NativeModel &model);
+  // dev_34_turbo: fp32 = evaluate on the FP32 (so3lr/tauri) engine.
+  explicit KokkosTurboReplicaBridge(const NativeModel &model, bool fp32 = false);
+  ~KokkosTurboReplicaBridge();
 
   TurboReplicaBatchResult evaluate(
       const std::vector<TurboReplicaGraph> &replicas) const;
 
-  bool contract_verified() const { return evaluator_.contract_verified(); }
+  bool contract_verified() const {
+    return evaluator_.contract_verified() && (!fp32_ || evaluator32_->contract_verified());
+  }
+  bool fp32() const { return fp32_; }
 
  private:
   KokkosPackedSo3lrEvaluator evaluator_;
   ChargeSpinEmbedding charge_spin_;
+  // dev_24_turbo: the 0.6.1 per-call path and the persistent padded path.
+  TurboReplicaBatchResult evaluate_legacy(
+      const std::vector<TurboReplicaGraph> &replicas) const;
+  TurboReplicaBatchResult evaluate_persistent(
+      const std::vector<TurboReplicaGraph> &replicas) const;
+  struct Persistent;
+  double sr_cutoff_ = 0.0;
+  double lr_cutoff_ = 0.0;
+  mutable std::unique_ptr<Persistent> persistent_;
+  std::unique_ptr<KokkosPackedSo3lrEvaluatorFP32> evaluator32_;  // dev_34_turbo
+  bool fp32_ = false;
 };
 
 }  // namespace so3lr

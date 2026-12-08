@@ -24,6 +24,8 @@ target_sources(lammps PRIVATE
   ${SO3LR_NATIVE_SOURCES}
   "${SO3LR_PACKAGE_ROOT}/lammps/pair_so3lr_native_mpi.cpp"
   "${SO3LR_PACKAGE_ROOT}/lammps/pair_so3lr_native_pme.cpp"
+  "${SO3LR_PACKAGE_ROOT}/lammps/pair_so3lr_native_pme_fp32.cpp"
+  "${SO3LR_PACKAGE_ROOT}/lammps/compute_so3lr_current.cpp"
   "${SO3LR_PACKAGE_ROOT}/lammps/pair_so3lr_turbo.cpp")
 target_include_directories(lammps PRIVATE
   "${SO3LR_PACKAGE_ROOT}/include"

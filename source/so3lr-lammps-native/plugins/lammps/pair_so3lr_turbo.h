@@ -1,6 +1,7 @@
 #ifdef PAIR_CLASS
 // clang-format off
 PairStyle(so3lr/turbo,PairSO3LRTurbo);
+PairStyle(so3lr/tauri/turbo,PairSO3LRTauriTurbo);
 // clang-format on
 #else
 
@@ -51,6 +52,15 @@ class PairSO3LRTurbo : public Pair {
   int universe_size_ = 0;
 
   void allocate();
+
+ protected:
+  bool fp32_ = false;  // dev_34_turbo: so3lr/tauri/turbo
+};
+
+// dev_34_turbo: so3lr/turbo with the packed images on the FP32 (so3lr/tauri) engine.
+class PairSO3LRTauriTurbo : public PairSO3LRTurbo {
+ public:
+  explicit PairSO3LRTauriTurbo(class LAMMPS *lmp) : PairSO3LRTurbo(lmp) { fp32_ = true; }
 };
 
 }  // namespace LAMMPS_NS

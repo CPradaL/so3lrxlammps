@@ -206,6 +206,8 @@ void KokkosLocalEnergyReverse::launch_block_forward_device(
   const std::size_t inv_width = dims_.invariant_width;
   const std::size_t ev_width = dims_.equivariant_width;
   if (n == 0) {
+    for(const auto& block:workspace.blocks)
+      block.attention.forward.descriptor_atomic_numbers=atomic_numbers;
     const std::size_t nodes = atomic_numbers.extent(0);
     if (workspace.embedding.extent(0) != nodes * inv_width ||
         workspace.initial_ev.extent(0) != nodes * ev_width)
@@ -246,6 +248,13 @@ void KokkosLocalEnergyReverse::launch_block_forward_device(
   blocks_[n]->launch_forward_device(block_input(n, workspace), ev_input,
                                     local_distances, local_sh, local_senders,
                                     local_receivers, workspace.blocks[n]);
+  if(n==0 && workspace.shared_radial_geometry) {
+    const auto& first=workspace.blocks[0].attention.forward;
+    for(std::size_t b=1;b<workspace.blocks.size();++b){
+      workspace.blocks[b].attention.forward.descriptor_distances=first.descriptor_distances;
+      workspace.blocks[b].attention.forward.descriptor_derivatives=first.descriptor_derivatives;
+    }
+  }
 }
 
 void KokkosLocalEnergyReverse::launch_block_reverse_device(

@@ -48,3 +48,4 @@ ElectrostaticCorrection electrostatic_correction(
 }
 
 #include "so3lr/pme/dispersion_backend.inc"
+#include "so3lr/pme/distributed_backend.inc"

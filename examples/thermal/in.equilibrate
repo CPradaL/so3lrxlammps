@@ -1,0 +1,11 @@
+units          metal
+boundary       p p p
+atom_style     atomic/kk
+atom_modify    map array sort 0 0.0
+newton         on
+read_data      ${DATA}
+include        ${COMMON}
+velocity       all create 300.0 ${SEED} mom yes rot no dist gaussian loop all
+fix            integrate all nvt temp 300.0 300.0 0.05 tchain 3 tloop 2
+run            10000
+write_restart  equilibrated.restart

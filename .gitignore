@@ -6,10 +6,15 @@
 dev/
 
 # --- model weights ---------------------------------------------------------------------
-# Only the SO3LR model (models/so3lr.so3lr) is distributed. Keep every other
-# converted model out of the repository (LICENSE_STATUS.md).
+# Distributed here: the SO3LR model (MIT) and the three SO3LR Tauri LR10
+# checkpoints, licensed by their authors under CC BY-NC 4.0 -- see
+# LICENSE_STATUS.md and models/LICENSE.TAURI-WEIGHTS.CC-BY-NC-4.0.
+# Every other converted model stays out of the repository.
 *.so3lr
 !/models/so3lr.so3lr
+!/models/so3lr-tauri-s-2606-lr10.so3lr
+!/models/so3lr-tauri-m-2606-lr10.so3lr
+!/models/so3lr-tauri-l-2606-lr10.so3lr
 
 # --- build products and caches ---------------------------------------------------------
 build/

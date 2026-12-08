@@ -22,7 +22,7 @@
 # time limit or node failure interrupts compilation.
 #
 #   sbatch --account=pXXXXXX \
-#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.5.0-rc2 \
+#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.6.1 \
 #     03_build_lammps_so3lr.sh
 #
 # Optional: SO3LR_KOKKOS_ARCH (default AMPERE80, the MeluXina A100),
@@ -32,7 +32,7 @@ umask 0027
 
 readonly LAMMPS_COMMIT=b1ef9f45934826495efe9b442b39e9c74e20095d
 
-: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.5.0-rc2}"
+: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.6.1}"
 SO3LR_INSTALL_ROOT=$(readlink -m "${SO3LR_INSTALL_ROOT}")
 
 if [[ -f "${SO3LR_INSTALL_ROOT}/installation-paths.env" ]]; then

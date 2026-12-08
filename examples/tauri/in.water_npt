@@ -1,0 +1,29 @@
+# so3lr/tauri: periodic water, NPT at 300 K and 1 bar, 0.5 fs.
+#
+#   lmp -k on g N -pk kokkos neigh half newton on comm no sort no atom/map no gpu/aware off \
+#       -var DATA water.data -var MODEL tauri.so3lr -var EM 64 -var DM 32 -var STEPS 2000 \
+#       -in in.water_npt
+#
+# EM/DM: electrostatic and dispersion PME mesh per edge. 64/32 suit the
+# 3,000-atom box (31.1 Å); the 24,000-atom box used 128/64.
+units          metal
+atom_style     atomic/kk
+atom_modify    map array sort 0 0.0
+boundary       p p p
+newton         on
+read_data      ${DATA}
+run_style      verlet/kk
+
+pair_style     so3lr/tauri ${MODEL} mesh ${EM} ${EM} ${EM} dispersion_mesh ${DM} ${DM} ${DM} smearing 2.0 2.0 remove_net_force yes
+pair_coeff     * * H O
+neighbor       1.0 bin
+neigh_modify   every 1 delay 0 check yes
+comm_modify    cutoff 11.0
+
+timestep       0.0005
+fix            barostat all npt temp 300 300 0.05 iso 1 1 0.5 tchain 3 pchain 3 tloop 2 ploop 2 mtk yes fixedpoint 0 0 0
+thermo         100
+thermo_style   custom step temp press pe ke etotal vol density
+thermo_modify  norm no lost error flush yes
+run            ${STEPS}
+print          "SO3LR_TAURI_EXAMPLE=PASS step=$(step) temp=$(temp:%.3f) density=$(density:%.5f)"

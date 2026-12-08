@@ -35,13 +35,16 @@ template<class F>void rejects(F action){bool caught=false;try{action();}catch(co
 int main(int argc,char**argv){
   MPI_Init(&argc,&argv);int rank=0,ranks=0;MPI_Comm_rank(MPI_COMM_WORLD,&rank);MPI_Comm_size(MPI_COMM_WORLD,&ranks);
   try{
-    f::require(ranks==1||ranks==2||ranks==4||ranks==8,"task test ranks");
+    const int atoms=std::max(11,2*ranks+1);
     for(const char*policy:{"0","1"})for(int epoch=0;epoch<3;++epoch){
       setenv("SO3LR_PME_TASK_SPLIT",policy,1);
       std::vector<long long> tags;std::vector<double> fields;
-      for(int i=0;i<11;++i)if((i+epoch)%ranks==rank)tags.push_back(10*(i+1));
+      for(int i=0;i<atoms;++i)if((i+epoch)%ranks==rank)tags.push_back(10*(i+1));
       if(epoch%2==0)std::reverse(tags.begin(),tags.end());
-      for(auto tag:tags){const double i=double(tag/10-1);fields.insert(fields.end(),{i,2.,3.,.01*(i-5.),1.+.01*i,1.,2.,3.});}
+      for(auto tag:tags){
+        const double i=double(tag/10-1),charge=(i-(atoms-1)/2)/64.;
+        fields.insert(fields.end(),{i,2.,3.,charge,1.+.01*i,1.,2.,3.});
+      }
       const auto frame=f::gather_frame(tags,fields,{31.+epoch,32.+epoch,33.+epoch},MPI_COMM_WORLD);
       const bool split=d::split_enabled(MPI_COMM_WORLD);f::require(split==(policy[0]=='1'&&ranks>1),"policy result");
       const auto expected_e=electro(frame.tags.size());const auto expected_d=dispersion(frame.tags.size());
@@ -51,8 +54,8 @@ int main(int argc,char**argv){
       if(split){d::broadcast_electro(e,frame.tags.size(),0,MPI_COMM_WORLD);d::broadcast_dispersion(c,frame.tags.size(),1,MPI_COMM_WORLD);}
       MPI_Allreduce(count,sum,2,MPI_INT,MPI_SUM,MPI_COMM_WORLD);
       f::require(sum[0]==(split?1:ranks)&&sum[1]==(split?1:ranks),"duplicate/missing worker computation");
-      f::require(d::pack_electro(e,11)==d::pack_electro(expected_e,11),"electro broadcast changed data");
-      f::require(d::pack_dispersion(c,11)==d::pack_dispersion(expected_d,11),"dispersion broadcast changed data");
+      f::require(d::pack_electro(e,atoms)==d::pack_electro(expected_e,atoms),"electro broadcast changed data");
+      f::require(d::pack_dispersion(c,atoms)==d::pack_dispersion(expected_d,atoms),"dispersion broadcast changed data");
       for(const auto*data:{&e.atomic_energy,&e.charge_gradient,&c.atomic_energy,&c.a0_gradient,&c.c6_gradient}){
         const auto owned=f::select_owned(*data,frame);
         for(std::size_t i=0;i<tags.size();++i)f::require(owned[i]==(*data)[tags[i]/10-1],"owned correction row mapping");

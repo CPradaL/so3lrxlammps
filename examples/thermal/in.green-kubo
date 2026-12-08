@@ -1,0 +1,29 @@
+units          metal
+boundary       p p p
+atom_style     atomic/kk
+atom_modify    map array sort 0 0.0
+newton         on
+read_restart   ${STATE}
+include        ${COMMON}
+if "${FRESH} == 1" then "reset_timestep 0" "velocity all zero linear"
+fix            integrate all nve
+
+# The current is extensive and measured in eV angstrom/ps.
+compute        J all so3lr/current com
+fix            raw all ave/time ${STRIDE} 1 ${STRIDE} c_J[1] c_J[2] c_J[3] c_J[4] c_J[5] c_J[6] file current.dat format ' %.17g'
+fix            acf all ave/correlate ${STRIDE} ${NREPEAT} ${NFREQ} c_J[1] c_J[2] c_J[3] type auto ave running file current-acf.dat
+
+# Convert eV/(angstrom ps K) to W/(m K). trap() integrates index space.
+variable       scale equal 1602.176634*${STRIDE}*dt/(8.617333262145e-5*${TREF}*${TREF}*vol)
+variable       kx equal v_scale*trap(f_acf[3])
+variable       ky equal v_scale*trap(f_acf[4])
+variable       kz equal v_scale*trap(f_acf[5])
+variable       kmean equal (v_kx+v_ky+v_kz)/3.0
+fix            result all ave/time ${NFREQ} 1 ${NFREQ} v_kx v_ky v_kz v_kmean file kappa-online.dat format ' %.17g'
+
+if "${CHECKPOINT} > 0" then "restart ${CHECKPOINT} rolling-a.restart rolling-b.restart"
+timer          loop timeout ${CLOCK} every 100
+run            ${STEPS}
+timer          timeout off
+write_restart  final.restart
+print          "SO3LR_GREEN_KUBO_END $(step:%.0f)"

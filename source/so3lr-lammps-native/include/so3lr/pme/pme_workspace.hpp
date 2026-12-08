@@ -11,6 +11,7 @@
 #include "so3lr/pme/active_pair_math.hpp"
 #include <cufft.h>
 #include <cuda_runtime_api.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -55,26 +56,46 @@ class Workspace {
   View real(const char*name,std::size_t n) { return acquire(real_,name,n); }
   Complex complex(const char*name,std::size_t n) { return acquire(complex_,name,n); }
 
+  // dev_11: one D2Z/Z2D plan pair per mesh shape. Electrostatics and
+  // dispersion use different meshes, and a rank evaluating both used to
+  // rebuild both plans on every call. The evaluations are sequential, so all
+  // plans share one work area. A change of stream waits for the previous one.
   void prepare_fft(const int*shape,cudaStream_t stream) {
     int device=-1;
     if (cudaGetDevice(&device)!=cudaSuccess) throw std::runtime_error("dev7 cudaGetDevice failed");
     if (device_!=-1 && device_!=device) throw std::runtime_error("dev7 Pair workspace cannot change CUDA device");
+    device_=device;
+    if (stream_used_ && stream!=last_stream_ && cudaStreamSynchronize(last_stream_)!=cudaSuccess)
+      throw std::runtime_error("SO3LR_DEV11_FFT_PLAN_CACHE previous stream synchronization failed");
     const std::array<int,3> next{shape[0],shape[1],shape[2]};
-    if (forward_ && backward_ && next==shape_) {
-      checked(cufftSetStream(forward_,stream),"reuse forward stream");
-      checked(cufftSetStream(backward_,stream),"reuse backward stream");
-      ++fft_pair_hits; return;
+    auto found=plans_.find(next);
+    if (found==plans_.end()) {
+      if (plans_.size()>=max_plan_shapes)
+        throw std::runtime_error("SO3LR_DEV11_FFT_PLAN_CACHE too many PME mesh shapes");
+      const auto start=std::chrono::steady_clock::now();
+      PlanPair pair;
+      std::size_t forward_bytes=0,backward_bytes=0;
+      try {
+        checked(cufftCreate(&pair.forward),"create forward handle");
+        checked(cufftCreate(&pair.backward),"create backward handle");
+        checked(cufftSetAutoAllocation(pair.forward,0),"forward manual work area");
+        checked(cufftSetAutoAllocation(pair.backward,0),"backward manual work area");
+        checked(cufftMakePlan3d(pair.forward,shape[0],shape[1],shape[2],CUFFT_D2Z,&forward_bytes),"make forward plan");
+        checked(cufftMakePlan3d(pair.backward,shape[0],shape[1],shape[2],CUFFT_Z2D,&backward_bytes),"make backward plan");
+        ensure_work_area(std::max(forward_bytes,backward_bytes));
+      } catch (...) { destroy(pair); throw; }
+      found=plans_.emplace(next,pair).first;
+      ++fft_pair_builds;
+      planning_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    } else {
+      ++fft_pair_hits;
     }
-    Exec().fence(); destroy_plans(); device_=device; shape_=next;
-    const auto start=std::chrono::steady_clock::now();
-    try {
-      checked(cufftPlan3d(&forward_,shape[0],shape[1],shape[2],CUFFT_D2Z),"create forward plan");
-      checked(cufftPlan3d(&backward_,shape[0],shape[1],shape[2],CUFFT_Z2D),"create backward plan");
-      checked(cufftSetStream(forward_,stream),"set forward stream");
-      checked(cufftSetStream(backward_,stream),"set backward stream");
-    } catch (...) { destroy_plans(); throw; }
-    ++fft_pair_builds;
-    planning_ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+    forward_=found->second.forward; backward_=found->second.backward;
+    checked(cufftSetWorkArea(forward_,work_area_),"set forward work area");
+    checked(cufftSetWorkArea(backward_,work_area_),"set backward work area");
+    checked(cufftSetStream(forward_,stream),"set forward stream");
+    checked(cufftSetStream(backward_,stream),"set backward stream");
+    last_stream_=stream; stream_used_=true;
   }
   cufftHandle forward() const { return forward_; }
   cufftHandle backward() const { return backward_; }
@@ -187,16 +208,40 @@ class Workspace {
   static void checked(cufftResult r,const char*where) {
     if (r!=CUFFT_SUCCESS) throw std::runtime_error(std::string("dev7 ")+where+" cuFFT="+std::to_string(r));
   }
+  struct PlanPair { cufftHandle forward=0,backward=0; };
+  static constexpr std::size_t max_plan_shapes=4;
+  static void destroy(PlanPair &pair) noexcept {
+    if (pair.forward) cufftDestroy(pair.forward);
+    if (pair.backward) cufftDestroy(pair.backward);
+    pair.forward=pair.backward=0;
+  }
+  void ensure_work_area(std::size_t bytes) {
+    if (bytes<=work_bytes_) return;
+    // Plans may still be running in the old area on the previous stream.
+    if (stream_used_ && cudaStreamSynchronize(last_stream_)!=cudaSuccess)
+      throw std::runtime_error("SO3LR_DEV11_FFT_PLAN_CACHE work area synchronization failed");
+    void *next=nullptr;
+    if (cudaMalloc(&next,bytes)!=cudaSuccess)
+      throw std::runtime_error("SO3LR_DEV11_FFT_PLAN_CACHE work area allocation failed");
+    if (work_area_) cudaFree(work_area_);
+    work_area_=next; work_bytes_=bytes;
+  }
   void destroy_plans() noexcept {
-    if (forward_) cufftDestroy(forward_);
-    if (backward_) cufftDestroy(backward_);
+    for (auto &entry:plans_) destroy(entry.second);
+    plans_.clear();
+    if (work_area_) cudaFree(work_area_);
+    work_area_=nullptr; work_bytes_=0;
     forward_=backward_=0;
   }
   std::map<std::string,View> real_;
   std::map<std::string,Index> index_;
   std::map<std::string,Complex> complex_;
   cufftHandle forward_=0,backward_=0;
-  std::array<int,3> shape_{};
+  std::map<std::array<int,3>,PlanPair> plans_;
+  void *work_area_=nullptr;
+  std::size_t work_bytes_=0;
+  cudaStream_t last_stream_=nullptr;
+  bool stream_used_=false;
   int device_=-1;
 };
 }

@@ -16,7 +16,7 @@
 # account on the sbatch command line:
 #
 #   sbatch --account=pXXXXXX \
-#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.5.0-rc2 \
+#     --export=ALL,SO3LR_INSTALL_ROOT=/project/home/pXXXXXX/$USER/software/so3lr-lammps-0.6.1 \
 #     02_prepare_lammps_so3lr_source.sh
 #
 # If the script is submitted from another directory, also export the absolute
@@ -27,7 +27,7 @@ umask 0027
 readonly LAMMPS_COMMIT=b1ef9f45934826495efe9b442b39e9c74e20095d
 readonly LAMMPS_TAG=patch_11Feb2026
 
-: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.5.0-rc2}"
+: "${SO3LR_INSTALL_ROOT:?Export SO3LR_INSTALL_ROOT=/project/home/PROJECT/USER/software/so3lr-lammps-0.6.1}"
 
 SUBMIT_DIR=${SLURM_SUBMIT_DIR:-$PWD}
 SO3LR_RELEASE_ROOT=${SO3LR_RELEASE_ROOT:-$(cd "${SUBMIT_DIR}/../.." && pwd)}

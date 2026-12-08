@@ -21,6 +21,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>  // dev_32_turbo
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -70,6 +71,21 @@ void require_isolated_owned_graph(const so3lr::LammpsCompactGraph &graph,
     if (receiver >= nlocal)
       throw std::runtime_error(std::string(label) +
                                " receiver is outside the owned graph");
+}
+
+// dev_32_turbo: per-phase timing of the force call (profiling only; one
+// pair instance per process).
+struct TurboPairProfile {
+  double last_end = -1.0, outside_ms = 0.0, prep_ms = 0.0, broker_ms = 0.0, apply_ms = 0.0;
+  long calls = 0, outside_calls = 0;
+};
+TurboPairProfile turbo_pair_profile;
+long turbo_profile_every() {
+  static const long every = [] {
+    const char *p = std::getenv("SO3LR_TURBO_DEV32_PROFILE_EVERY");
+    return p ? std::atol(p) : 0L;
+  }();
+  return every;
 }
 
 }  // namespace
@@ -145,7 +161,7 @@ void PairSO3LRTurbo::settings(int narg, char **arg)
   MPI_Bcast(&long_range_cutoff_, 1, MPI_DOUBLE, 0, universe->uworld);
   try {
     broker_ = std::make_unique<so3lr::MpiTurboReplicaBroker>(
-        universe->uworld, 0, universe_rank_ == 0 ? model_.get() : nullptr);
+        universe->uworld, 0, universe_rank_ == 0 ? model_.get() : nullptr, fp32_);  // dev_34_turbo
   } catch (const std::exception &exc) {
     error->universe_all(
         FLERR,
@@ -241,6 +257,12 @@ void PairSO3LRTurbo::compute(int eflag, int vflag)
   if (short_range_list_ == nullptr || long_range_list_ == nullptr)
     error->all(FLERR, "SO3LR turbo neighbor lists were not initialized");
 
+  const double turbo_call_start = MPI_Wtime();  // dev_32_turbo
+  auto &tp = turbo_pair_profile;
+  if (tp.last_end >= 0.0) {
+    tp.outside_ms += 1000.0 * (turbo_call_start - tp.last_end);
+    ++tp.outside_calls;
+  }
   try {
     so3lr::LammpsAtomSnapshot atoms;
     atoms.nlocal = static_cast<std::size_t>(atom->nlocal);
@@ -278,9 +300,12 @@ void PairSO3LRTurbo::compute(int eflag, int vflag)
     local_graph.total_charge = total_charge_;
     local_graph.unpaired_electrons = multiplicity_ - 1.0;
 
+    tp.prep_ms += 1000.0 * (MPI_Wtime() - turbo_call_start);  // dev_32_turbo
     const double broker_start = MPI_Wtime();
     const auto result = broker_->evaluate(local_graph);
     const double broker_ms = (MPI_Wtime() - broker_start) * 1000.0;
+    tp.broker_ms += broker_ms;  // dev_32_turbo
+    const double turbo_apply_start = MPI_Wtime();
     if (result.atomic_energies.size() != nodes ||
         result.atomic_forces.size() != nodes * 3 ||
         result.partial_charges.size() != nodes ||
@@ -295,6 +320,36 @@ void PairSO3LRTurbo::compute(int eflag, int vflag)
     if (eflag_global) eng_vdwl += result.total_energy;
     if (vflag_fdotr) virial_fdotr_compute();
     ++evaluation_count_;
+    tp.apply_ms += 1000.0 * (MPI_Wtime() - turbo_apply_start);  // dev_32_turbo
+    ++tp.calls;
+    if (turbo_profile_every() > 0 && tp.calls % turbo_profile_every() == 0) {
+      auto &bp = broker_->profile();
+      const double calls = static_cast<double>(tp.calls);
+      const double outside_calls = tp.outside_calls > 0 ? static_cast<double>(tp.outside_calls) : 1.0;
+      constexpr int fields = 12;
+      const char *names[fields] = {"outside", "prep", "validate", "counts", "gather", "unpack",
+                                   "bridge", "status", "flatten", "scatter", "apply", "broker"};
+      const double local[fields] = {tp.outside_ms / outside_calls, tp.prep_ms / calls,
+                                    bp.validate_ms / calls, bp.counts_ms / calls, bp.gather_ms / calls,
+                                    bp.unpack_ms / calls, bp.bridge_ms / calls, bp.status_ms / calls,
+                                    bp.flatten_ms / calls, bp.scatter_ms / calls, tp.apply_ms / calls,
+                                    tp.broker_ms / calls};
+      double lowest[fields], highest[fields], total[fields];
+      MPI_Reduce(local, lowest, fields, MPI_DOUBLE, MPI_MIN, 0, universe->uworld);
+      MPI_Reduce(local, highest, fields, MPI_DOUBLE, MPI_MAX, 0, universe->uworld);
+      MPI_Reduce(local, total, fields, MPI_DOUBLE, MPI_SUM, 0, universe->uworld);
+      if (universe_rank_ == 0) {
+        std::printf("SO3LR_TURBO_DEV32_PROFILE calls=%ld images=%d", tp.calls, universe_size_);
+        for (int k = 0; k < fields; ++k)
+          std::printf(" %s=%.4f/%.4f/%.4f", names[k], total[k] / universe_size_, lowest[k], highest[k]);
+        for (int k = 0; k < fields; ++k) std::printf(" coord_%s=%.4f", names[k], local[k]);
+        std::printf("\n");
+        std::fflush(stdout);
+      }
+      tp = TurboPairProfile{};
+      bp = so3lr::TurboBrokerProfile{};
+    }
+    tp.last_end = MPI_Wtime();
 
     if (!reported_) {
       const auto report = [&](FILE *stream) {

@@ -1,17 +1,41 @@
 # Native dual-PME evaluator
 
+Use this pair style as the default choice for current Tauri models in
+supported fully periodic LAMMPS simulations. The
+[SO3LR command-line MD defaults](https://so3lr.github.io/advanced/electrostatics/)
+also use PME for both electrostatics and dispersion in these systems.
+
 ## Public interface
 
 ```
-pair_style so3lr/native/pme MODEL [mesh NX NY NZ] [smearing ELECTRO DISPERSION] [profile N]
+pair_style so3lr/native/pme MODEL [mesh NX NY NZ] [dispersion_mesh NX NY NZ] [smearing ELECTRO DISPERSION] [profile N] [remove_net_force yes|no]
 pair_coeff * * H O ...
 ```
 
 Each keyword may occur once, in any order. Mesh dimensions must be even
 integers 4–512; smearing lengths must be positive, finite and in Å; profile
-is a nonnegative force-callback interval (not timesteps). Defaults: 128³,
-4 Å/2 Å, profiling off. Four-node Lagrange interpolation is fixed. This is
+is a nonnegative force-callback interval (not timesteps). Defaults: 128³ for
+both terms, 4 Å/2 Å, profiling off. If `dispersion_mesh` is omitted it uses
+the shape supplied through `mesh`. Four-node Lagrange interpolation is fixed. This is
 not automatic accuracy selection: other settings need convergence tests.
+
+For the tested 31.1484 Å Tauri-M water box, export with LR cutoff 10 Å and
+dispersion damping 2 Å, then match the resolved upstream mesh settings:
+
+```lammps
+pair_style so3lr/native/pme tauri-m-2606-lr10.so3lr mesh 64 64 64 dispersion_mesh 32 32 32 smearing 2.0 2.0
+```
+
+Use the upstream settings resolved for your own checkpoint and cell size
+when comparing with JAX. This example uses raw forces. Add
+`remove_net_force yes` when matching the upstream MD force projection.
+
+`remove_net_force` defaults to `no`. The explicit `yes` option subtracts the
+arithmetic mean assembled model force across all owned atoms, matching the
+public JAX MD policy, without changing energy/global strain virial or external
+fix forces. See [MD_FORCE_POLICY.md](MD_FORCE_POLICY.md) for the nonconservative
+energy/transport caveat and current validation scope. Do not combine it with a
+second mean-force subtraction fix.
 
 This is a separate style, not an implicit change to `so3lr/native/mpi` or
 `so3lr/turbo`. No additional `kspace_style pppm` or `coul/long` is needed;
@@ -27,7 +51,11 @@ off. Real-space
 cuton, model charge width, dispersion scale and reference tables come from
 the model. Both electrostatics and dispersion PME are active together.
 
-Guards reject MPI counts outside 1/2/4/8, non-neutral/non-singlet PME,
+The earlier release baseline was validated at 1, 2, 4 and 8 ranks. The 0.6.1
+ordinary PME source also passed a four-node, 16-GPU 24,000-atom NPT test
+with Tauri-M and a matching eight-rank single-point reference.
+
+Guards reject non-neutral/non-singlet PME,
 nonperiodic/slab/triclinic boxes, nonzero origin, box lengths no longer greater
 than twice the LR cutoff, and per-atom stress requests. Use `units metal` and
 `newton on`. A model needs an explicit C6 ratio head and positive finite
@@ -36,8 +64,9 @@ the code does not silently substitute another model.
 
 NVE/NVT retain a fixed origin-zero box. NPT must use `fixedpoint 0 0 0` to
 preserve that convention. Origin/periodicity checks run every force call.
-Global virial supports NPT; per-atom stress, heat-flux transport depending on
-it, and stress-derived surface analysis are not certified for this PME style.
+Global virial supports NPT. Green–Kubo transport uses the dedicated
+[`so3lr/current` compute](THERMAL_CONDUCTIVITY.md). Generic per-atom stress
+is outside the PME interface.
 Cutoff/turbo capabilities, including charge/spin input, remain separate; they
 are not restricted by PME guards. The shared SR changes passed the cutoff and
 turbo regression (`VALIDATION.md`).
@@ -82,8 +111,9 @@ For two or more ranks, rank 0 evaluates the electrostatic correction and rank 1
 the dispersion correction concurrently. Correction fields and reverse seeds
 are exchanged and selected by ownership. This is task parallelism over
 **replicated global data**, not distributed FFT. Global candidate replication
-and these two workers remain scaling limits. Eight ranks use balanced unions
-of sorted exact keys. The slower root-only preparation experiment is not default.
+and these two workers remain scaling limits. The candidate merge uses balanced
+unions of exact sorted keys from every MPI rank, including odd rank counts.
+The slower root-only preparation experiment is not default.
 
 Other accepted optimizations: retained plans/workspaces, GPU packed-key decode,
 direct real electrostatic delta, fused real/reciprocal energy/virial reductions.

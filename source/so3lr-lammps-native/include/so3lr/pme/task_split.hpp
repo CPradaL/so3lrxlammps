@@ -17,7 +17,6 @@ inline bool split_enabled(MPI_Comm world) {
   mpi(MPI_Allreduce(MPI_IN_PLACE,range,2,MPI_INT,MPI_MIN,world),"dev20 task policy agreement");
   require(range[0]>=0&&range[0]<=1&&range[0]==-range[1],"dev20 task policy must be identical0/1 on all ranks");
   mpi(MPI_Comm_size(world,&ranks),"dev20 task ranks");
-  require(ranks==1||ranks==2||ranks==4||ranks==8,"PME supports 1/2/4/8 ranks");
   return range[0]==1&&ranks>1;
 }
 

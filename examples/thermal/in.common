@@ -1,0 +1,10 @@
+run_style      verlet/kk
+pair_style     so3lr/native/pme ${MODEL} mesh 64 64 64 dispersion_mesh 32 32 32 smearing 2.0 2.0 remove_net_force no
+pair_coeff     * * H O
+neighbor       1.0 bin
+neigh_modify   every 1 delay 0 check yes
+comm_modify    cutoff 11.0
+timestep       0.0005
+thermo         ${THERMO}
+thermo_style   custom step time atoms temp pe ke etotal vol density
+thermo_modify  norm no lost error flush yes format float %.17g

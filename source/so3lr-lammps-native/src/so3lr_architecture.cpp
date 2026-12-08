@@ -232,7 +232,8 @@ std::string So3lrArchitecture::summary() const {
   out << "] ev_width=" << equivariant_width << " sh_width=" << sh_width
       << " rbf=" << rbf_width << " r_cut=" << short_range_cutoff
       << " r_cut_lr=" << long_range_cutoff
-      << " repulsion=" << to_string(repulsion) << " heads={";
+      << " repulsion=" << to_string(repulsion)
+      << " descriptor_distance_policy=" << (descriptor_distance_floor ? "nlh_tanh_v1" : "none") << " heads={";
   for (std::size_t i = 0; i < heads.size(); ++i)
     out << (i ? "," : "") << to_string(heads[i].kind);
   out << "}";
@@ -365,6 +366,22 @@ So3lrArchitecture describe_architecture(const NativeModel &model) {
     arch.repulsion = optional_flag(architecture, "zbl_enabled", false)
                          ? RepulsionKind::LearnedZbl
                          : RepulsionKind::None;
+  }
+
+  if(const Json* policy=find(architecture,"descriptor_distance_policy")) {
+    const auto& name=policy->string();
+    if(name!="none" && name!="nlh_tanh_v1")fail("unknown descriptor_distance_policy '"+name+"'");
+    arch.descriptor_distance_floor=name=="nlh_tanh_v1";
+    if(arch.descriptor_distance_floor) {
+      if(architecture.at("descriptor_floor_width_angstrom").number()!=.05 ||
+         architecture.at("descriptor_floor_energy_ev").number()!=5.)fail("unsupported descriptor floor constants");
+      const auto& table=model.tensor("geometry.descriptor_floor_reference_angstrom");
+      if(table.dtype!="float64" || table.shape!=std::vector<std::size_t>{92,92})fail("invalid descriptor floor table shape/type");
+      for(std::size_t i=0;i<92*92;++i) {
+        const double r=model.float64(table,i);
+        if(!std::isfinite(r)||r<=0||r>1.5)fail("invalid descriptor floor reference distance");
+      }
+    }
   }
 
   // --- optional operator flags (absent from a v1 manifest) --------------------

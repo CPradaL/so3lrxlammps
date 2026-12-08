@@ -1,6 +1,11 @@
 # Fresh-package PME checks on MeluXina
 
-First compile/install this RC in a new directory, using the existing
+Choose `so3lr/native/pme` for current Tauri checkpoints in supported fully
+periodic MD. For a current-Tauri input with explicit 10 Å cutoff export and
+cell-specific PME settings, see the [package quick start](../../README.md#periodic-long-range-so3lrnativepme).
+The checks below use the historical validation fixture and its settings.
+
+First compile/install 0.6.1 in a new directory, using the existing
 `examples/meluxina/02_prepare_lammps_so3lr_source.sh` and
 `03_build_lammps_so3lr.sh` (or the built-in instructions). Preserve the old
 installation. Step 4 checks registration and the inherited ordinary/turbo
@@ -11,7 +16,7 @@ bundled) and an independent JAX reference for it at `tests/pme/reference.data`,
 made with `tests/pme/make_reference.py` (see [tests/pme](../../tests/pme/README.md)):
 
 ```bash
-export SO3LR_RELEASE_ROOT=/path/to/so3lr-lammps-0.5.0
+export SO3LR_RELEASE_ROOT=/path/to/so3lr-lammps-0.6.1
 export SO3LR_ENV=/new/install/root/use-lammps-so3lr.env
 export SO3LR_PME_MODEL=/path/to/my-model.so3lr
 export SO3LR_PME_REFERENCE=/path/to/my-ref.npz      # from make_reference.py

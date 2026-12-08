@@ -16,8 +16,9 @@ PME selection does not replace correct checkpoint/head/normalization selection.
 
 LAMMPS reads only native `.so3lr` files. The SO3LR model is included as
 `models/so3lr.so3lr`; conversion is needed only for other or retrained
-checkpoints. It is done once, in a Python environment; Python, JAX and PyTorch
-are conversion-time dependencies only.
+checkpoints. Flax conversion uses the upstream Python SO3LR environment.
+PyTorch is needed only for the PyTorch checkpoint converter. Native MD runs
+with the resulting `.so3lr` file and LAMMPS.
 
 ## JAX/flax checkpoints: `export_flax_so3lr.py`
 
@@ -27,12 +28,24 @@ supports the model.
 
 ```bash
 cd tools/checkpoint_conversion
-# the so3krates_torch sources are needed for their tensor-name table only
-export PYTHONPATH=/path/to/So3krates-torch/src:$PYTHONPATH
-
 python export_flax_so3lr.py --model so3lr --output so3lr.so3lr
 python export_flax_so3lr.py --model /path/to/workdir --output my-model.so3lr
+python export_flax_so3lr.py --model so3lr-tauri-m-2606 \
+  --theory-level 5 --lr-cutoff 10.0 --lr-damping 2.0 \
+  --physical-constants jax-ase --output tauri-m-2606-lr10.so3lr
 ```
+
+`so3lr-tauri-s-2606` and `so3lr-tauri-l-2606` select the other published
+sizes. Use the canonical model name to pin the checkpoint. For a custom model,
+use a work directory with `hyperparameters.json` and `params.pkl`, and select
+the intended energy head explicitly. Load pickled checkpoints from trusted
+sources.
+
+The Tauri-M command above is the model setup for the 3,000-atom thermal
+example. The reference comparisons used upstream SO3LR commit
+`e13d51b094bd7e2e7b8a4758aacdbafea9e82819`. S, M and L are available for
+ordinary MD when their architecture records satisfy the native capability
+checks. The thermal validation is specific to the documented M checkpoint.
 
 `--model` is the name of a checkpoint bundled with the `so3lr` Python package
 (SO3LR itself is `so3lr`) or a training work directory. Options:

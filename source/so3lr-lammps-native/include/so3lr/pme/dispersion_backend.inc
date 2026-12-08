@@ -33,7 +33,7 @@ DispersionCorrection dispersion_correction(
   for(int a=0;a<3;++a) {
     require(lengths[a]>2.*cutoff,"dev5 minimum-image box contract");
     g.cell[3*a+a]=lengths[a]/bohr; g.inverse[3*a+a]=bohr/lengths[a];
-    g.mesh[a]=workspace.settings.mesh[a]; g.volume*=lengths[a]/bohr;
+    g.mesh[a]=workspace.settings.dispersion_grid()[a]; g.volume*=lengths[a]/bohr;
   }
   std::vector<double> r_au(positions.size()),pseudo(n);
   for(std::size_t k=0;k<positions.size();++k) { require(std::isfinite(positions[k]),"dev5 positions"); r_au[k]=positions[k]/bohr; }

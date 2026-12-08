@@ -119,11 +119,15 @@ void launch_inputs(const Int64View &atomic_numbers,
                    const DoubleView &cutoff, const DoubleView &rbf,
                    const DoubleView &weight, const DoubleView &b,
                    const Int64View &k, const Int64View &k_reverse,
-                   double gamma, double rmax, const ArchDims &dims) {
+                   double gamma, double rmax, const ArchDims &dims,
+                   const DoubleView &descriptor_distances = DoubleView()) {
   const std::size_t feature_width = dims.invariant_width;
   const std::size_t rbf_width = dims.rbf_width;
   const std::size_t atoms = atomic_numbers.extent(0);
   const std::size_t edges = distances.extent(0);
+  const bool mapped = descriptor_distances.extent(0) != 0;
+  if(mapped && descriptor_distances.extent(0)!=edges)
+    throw std::runtime_error("descriptor/physical distance shape mismatch");
   Kokkos::parallel_for(
       "so3lr_integrated_embedding",
       Kokkos::RangePolicy<>(0, atoms * feature_width),
@@ -153,7 +157,8 @@ void launch_inputs(const Int64View &atomic_numbers,
             cutoff(edge) = 0.0;
           }
         }
-        double x = Kokkos::exp(-gamma * distance);
+        const double descriptor_r = mapped ? descriptor_distances(edge) : distance;
+        double x = Kokkos::exp(-gamma * descriptor_r);
         if (x < 1.0e-6) x = 1.0e-6;
         if (x > 1.0 - 1.0e-6) x = 1.0 - 1.0e-6;
         const double log_poly =
@@ -434,12 +439,13 @@ void launch_pipeline(
     const std::array<DoubleView, 5> &qkv, const IndexView &degree_repeats,
     const IndexView &degree_offsets, double norm_inv, double norm_ev,
     const DoubleView &d_inv, const DoubleView &d_ev, bool qk_norm,
-    const DoubleView &qk_inverse_rms, const ArchDims &dims) {
+    const DoubleView &qk_inverse_rms, const ArchDims &dims,
+    const DoubleView &descriptor_distances = DoubleView()) {
   const std::size_t nodes = z.extent(0);
   const std::size_t edges = distances.extent(0);
   launch_inputs(z, distances, embedding, cutoff, rbf, embedding_weight,
                 bernstein_b, bernstein_k, bernstein_k_reverse, gamma, rmax,
-                dims);
+                dims, descriptor_distances);
   launch_filter(handle, filter_inv_params, rbf, ev_invariants, edges,
                 rbf_hidden, ev_hidden, filter_inv, true, dims);
   launch_filter(handle, filter_ev_params, rbf, ev_invariants, edges,
@@ -522,7 +528,7 @@ KokkosIntegratedBlock0::KokkosIntegratedBlock0(
           model.architecture_number("short_range_cutoff_angstrom")),
       attention_norm_inv_(attention_normalization(model, block_index)),
       attention_norm_ev_(attention_normalization(model, block_index)),
-      block_index_(block_index) {
+      block_index_(block_index), descriptor_floor_(model) {
   qk_norm_ = model.arch().qk_norm;
   const std::size_t heads = dims_.inv_heads;
   const std::size_t rbf_width = dims_.rbf_width;
@@ -621,6 +627,8 @@ void KokkosIntegratedBlock0::launch_device(
       workspace.invariant_update.extent(0) != nodes * feature_width ||
       workspace.equivariant_update.extent(0) != nodes * equivariant_width)
     throw std::runtime_error("SO3LR integrated device-view contract mismatch");
+  descriptor_floor_.prepare(atomic_numbers, distances, senders, receivers,
+                            workspace.descriptor_distances, workspace.descriptor_derivatives);
   launch_pipeline(
       handle_, atomic_numbers, distances, ev_invariants, sh_vectors, senders,
       receivers, workspace.embedding, workspace.cutoff,
@@ -630,7 +638,7 @@ void KokkosIntegratedBlock0::launch_device(
       workspace.filter_ev, qkv_weights_, workspace.qkv, degree_repeats_,
       degree_offsets_, attention_norm_inv_, attention_norm_ev_,
       workspace.invariant_update, workspace.equivariant_update, qk_norm_,
-      workspace.qk_inverse_rms, dims_);
+      workspace.qk_inverse_rms, dims_, workspace.descriptor_distances);
 }
 
 void KokkosIntegratedBlock0::launch_features_device(
@@ -660,10 +668,12 @@ void KokkosIntegratedBlock0::launch_features_device(
   Int64View no_atomic_numbers;
   DoubleView no_embedding;
   if (!workspace.reuse_geometry) {
+  descriptor_floor_.prepare(workspace.descriptor_atomic_numbers, distances, senders, receivers,
+                            workspace.descriptor_distances, workspace.descriptor_derivatives);
   launch_inputs(no_atomic_numbers, distances, no_embedding, workspace.cutoff,
                 workspace.radial_basis, embedding_weight_, bernstein_b_,
                 bernstein_k_, bernstein_k_reverse_, gamma_, cutoff_radius_,
-                dims_);
+                dims_, workspace.descriptor_distances);
     ++workspace.geometry_computes;
   } else {
     ++workspace.geometry_reuses;
@@ -747,13 +757,15 @@ IntegratedBlock0Results KokkosIntegratedBlock0::evaluate(
   DoubleView d_inv("so3lr_pipe_d_inv", nodes * feature_width);
   DoubleView d_ev("so3lr_pipe_d_ev", nodes * equivariant_width);
   DoubleView qk_rms("so3lr_qk_inverse_rms_local", z.extent(0) * heads * 4);
+  DoubleView descriptor_r, descriptor_slope;
+  descriptor_floor_.prepare(z, distance, sender, receiver, descriptor_r, descriptor_slope);
   launch_pipeline(
       handle_, z, distance, ev, sh, sender, receiver, embedding, cutoff, rbf,
       embedding_weight_, bernstein_b_, bernstein_k_, bernstein_k_reverse_,
       gamma_, cutoff_radius_, filter_inv_, filter_ev_, rbf_hidden, ev_hidden,
       filter_inv, filter_ev, qkv_weights_, qkv, degree_repeats_,
       degree_offsets_, attention_norm_inv_, attention_norm_ev_, d_inv, d_ev,
-        qk_norm_, qk_rms, dims_);
+        qk_norm_, qk_rms, dims_, descriptor_r);
   Kokkos::fence();
   IntegratedBlock0Results result;
   result.embedding = copy_host(embedding);
@@ -811,10 +823,12 @@ IntegratedBlock0Benchmark KokkosIntegratedBlock0::benchmark(
   DoubleView d_inv("so3lr_pipe_bench_d_inv", nodes * feature_width);
   DoubleView d_ev("so3lr_pipe_bench_d_ev", nodes * equivariant_width);
 
+  DoubleView descriptor_r, descriptor_slope;
+  descriptor_floor_.prepare(z, distance, sender, receiver, descriptor_r, descriptor_slope);
   auto run_input = [&]() {
     launch_inputs(z, distance, embedding, cutoff, rbf, embedding_weight_,
                   bernstein_b_, bernstein_k_, bernstein_k_reverse_, gamma_,
-                  cutoff_radius_, dims_);
+                  cutoff_radius_, dims_, descriptor_r);
   };
   auto run_filters = [&]() {
     launch_filter(handle_, filter_inv_, rbf, ev, edges, rbf_hidden, ev_hidden,
@@ -859,7 +873,7 @@ IntegratedBlock0Benchmark KokkosIntegratedBlock0::benchmark(
         gamma_, cutoff_radius_, filter_inv_, filter_ev_, rbf_hidden, ev_hidden,
         filter_inv, filter_ev, qkv_weights_, qkv, degree_repeats_,
         degree_offsets_, attention_norm_inv_, attention_norm_ev_, d_inv, d_ev,
-        qk_norm_, qk_rms, dims_);
+        qk_norm_, qk_rms, dims_, descriptor_r);
   Kokkos::fence();
   Kokkos::Timer timer;
   for (std::size_t i = 0; i < repetitions; ++i)
@@ -869,7 +883,7 @@ IntegratedBlock0Benchmark KokkosIntegratedBlock0::benchmark(
         gamma_, cutoff_radius_, filter_inv_, filter_ev_, rbf_hidden, ev_hidden,
         filter_inv, filter_ev, qkv_weights_, qkv, degree_repeats_,
         degree_offsets_, attention_norm_inv_, attention_norm_ev_, d_inv, d_ev,
-        qk_norm_, qk_rms, dims_);
+        qk_norm_, qk_rms, dims_, descriptor_r);
   Kokkos::fence();
   const double pipeline_ms =
       timer.seconds() * 1000.0 / static_cast<double>(repetitions);
